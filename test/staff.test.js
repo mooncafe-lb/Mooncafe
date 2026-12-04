@@ -220,15 +220,14 @@ test('HTTP: Super Admin can do everything; a disabled employee is locked out imm
   assert.equal((await o('DELETE', `/users/${boss.id}`)).statusCode, 409);
 });
 
-test('each order type has its own stages: pickup has Ready, delivery has Out for Delivery', async () => {
+test('each order type has its own stages: only delivery can be Out for Delivery', async () => {
   const { db, boss, place } = await team();
   const delivery = await place();
   const mango = (await db.query("SELECT p.id, s.id AS sid FROM products p JOIN product_sizes s ON s.product_id=p.id WHERE p.name_en='Mango' AND s.name_en='Large'")).rows[0];
   const pickup = (await orders.createOrder(db, await loadAll(db), { customer_name: 'Sara Haddad', phone: '71123456', fulfillment: 'pickup', items: [{ product_id: mango.id, size_id: mango.sid, quantity: 1 }] }, new Date(), { tracking: true, baseUrl: 'https://moon.test' })).internal_id;
   const bad = async (id, status) => { try { await orders.updateOrderStatus(db, id, status, '', boss); return 'accepted'; } catch (e) { return e.extra.errors && e.extra.errors.status; } };
   assert.equal(await bad(pickup, 'out_for_delivery'), 'not_allowed_for_order_type');
-  assert.equal(await bad(delivery, 'ready'), 'not_allowed_for_order_type');
-  assert.equal(await bad(pickup, 'ready'), 'accepted'); assert.equal(await bad(delivery, 'out_for_delivery'), 'accepted');
+  assert.equal(await bad(pickup, 'ready'), 'accepted'); assert.equal(await bad(delivery, 'ready'), 'accepted'); assert.equal(await bad(delivery, 'out_for_delivery'), 'accepted');
   assert.deepEqual(orders.STATUS_FLOWS.pickup, ['whatsapp_prepared', 'confirmed', 'preparing', 'ready', 'completed', 'cancelled']);
-  assert.deepEqual(orders.STATUS_FLOWS.delivery, ['whatsapp_prepared', 'confirmed', 'preparing', 'out_for_delivery', 'completed', 'cancelled']);
+  assert.deepEqual(orders.STATUS_FLOWS.delivery, ['whatsapp_prepared', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'completed', 'cancelled']);
 });

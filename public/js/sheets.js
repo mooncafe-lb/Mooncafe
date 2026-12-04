@@ -202,7 +202,7 @@ export function createSheets(ctx) {
     const copy = async (btn) => { try { await navigator.clipboard.writeText(o.tracking_url); btn.textContent = t('copied'); } catch (_) { /* no clipboard */ } };
     return h('div', { class: 'stamp-box' },
       h('h3', { class: 'order-title' }, `${t('order_word')} `, h('b', { class: 'order-number', dir: 'ltr' }, `#${o.number}`)),
-      h('p', { class: 'stamp order-date' }, `${t('order_date')}: `, h('b', { dir: 'ltr' }, o.date)),
+      h('p', { class: 'stamp order-date' }, `${t('order_date')}: `, h('b', null, (o.date_long && o.date_long[i18n.lang]) || o.date)),
       h('p', { class: 'stamp order-time' }, `${t('order_time')}: `, h('b', { dir: 'ltr' }, o.time[i18n.lang])),
       o.tracking_url ? h('div', { class: 'track-box' }, h('small', { class: 'hint' }, t('tracking_link')),
         h('a', { class: 'track-link', href: o.tracking_url, target: '_blank', rel: 'noopener', dir: 'ltr' }, o.tracking_url),

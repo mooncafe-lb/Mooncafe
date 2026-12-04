@@ -6,6 +6,9 @@ const fmt = new Intl.DateTimeFormat('en-GB', {
   timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
 
+const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS_AR = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
+
 function toDate(value) {
   if (value instanceof Date) return value;
   const s = String(value);
@@ -36,7 +39,9 @@ function stamp(value) {
     iso: d.toISOString(),
     iso_date: `${p.year}-${p.month}-${p.day}`,
     date: `${p.day}/${p.month}/${p.year}`,
+    date_long: { en: `${Number(p.day)} ${MONTHS_EN[Number(p.month) - 1]} ${p.year}`, ar: `${Number(p.day)} ${MONTHS_AR[Number(p.month) - 1]} ${p.year}` },
     time24: `${p.hour}:${p.minute}`,
+    time_sec: `${p.hour}:${p.minute}:${p.second}`,                 // local time with seconds, stored in orders.order_time
     time_en: `${h12}:${p.minute} ${h24 >= 12 ? 'PM' : 'AM'}`,
     time_ar: `${h12}:${p.minute} ${h24 >= 12 ? 'م' : 'ص'}`,
   };

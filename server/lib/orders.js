@@ -11,10 +11,10 @@ const dates = require('./dates');
 const ORDER_STATUSES = ['whatsapp_prepared', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'completed', 'cancelled'];
 const ACTIVE_STATUSES = ['confirmed', 'preparing', 'ready', 'out_for_delivery'];
 const CLOSED_STATUSES = ['completed', 'cancelled'];
-// Which statuses an order may have depends on its type: pickup has "ready", delivery has "out_for_delivery".
+// Which statuses an order may have depends on its type: only delivery orders can be "out_for_delivery".
 const STATUS_FLOWS = {
   pickup: ['whatsapp_prepared', 'confirmed', 'preparing', 'ready', 'completed', 'cancelled'],
-  delivery: ['whatsapp_prepared', 'confirmed', 'preparing', 'out_for_delivery', 'completed', 'cancelled'],
+  delivery: ['whatsapp_prepared', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'completed', 'cancelled'],
 };
 const MAX_QTY = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -114,7 +114,7 @@ function result(settings, row, duplicate, baseUrl) {
     order: {
       number: row.daily_number || null,
       code: row.daily_number ? undefined : row.public_code,        // old-style reference only while the numbering migration is not applied
-      date: st.date, time: { en: st.time_en, ar: st.time_ar }, placed_at: st.iso,
+      date: st.date, date_long: st.date_long, time: { en: st.time_en, ar: st.time_ar }, placed_at: st.iso,
       status: row.status, fulfillment: row.fulfillment,
       subtotal_lbp: row.subtotal_lbp, delivery_fee_lbp: row.delivery_fee_lbp, total_lbp: row.total_lbp,
       tracking_url: trackingUrl(baseUrl, row.tracking_token),
@@ -180,7 +180,7 @@ async function createOrder(db, settings, raw, now = new Date(), opts = {}) {
           token = crypto.randomBytes(32).toString('base64url');
         }
         const order = {
-          code, number, date: st.date, time_en: st.time_en, time_ar: st.time_ar, tracking_url: trackingUrl(baseUrl, token),
+          code, number, date: st.date, date_long_en: st.date_long.en, date_long_ar: st.date_long.ar, time_en: st.time_en, time_ar: st.time_ar, tracking_url: trackingUrl(baseUrl, token),
           customer_name: input.customer_name, phone: phone.e164, fulfillment: input.fulfillment, address: input.address,
           latitude: input.latitude === undefined ? null : input.latitude, longitude: input.longitude === undefined ? null : input.longitude,
           notes: input.notes, subtotal_lbp: subtotal, delivery_fee_lbp: fee, total_lbp: total,
@@ -189,6 +189,7 @@ async function createOrder(db, settings, raw, now = new Date(), opts = {}) {
         const cols = ['public_code', 'customer_name', 'phone', 'fulfillment', 'address', 'latitude', 'longitude', 'notes', 'subtotal_lbp', 'delivery_fee_lbp', 'total_lbp', 'status', 'request_id', 'whatsapp_message', 'language'];
         const vals = [code, order.customer_name, order.phone, order.fulfillment, order.address, order.latitude, order.longitude, order.notes, subtotal, fee, total, 'whatsapp_prepared', input.request_id || null, message, input.lang];
         if (tracking) { cols.push('created_at', 'order_date', 'daily_number', 'tracking_token'); vals.push(st.iso, st.iso_date, number, token); }
+        if (tracking && opts.orderTime) { cols.push('order_time'); vals.push(st.time_sec); }      // only once migration 007 is applied
         const ins = await client.query(`INSERT INTO orders (${cols.join(', ')}) VALUES (${placeholders(vals.length)}) RETURNING id`, vals);
         const orderId = ins.rows[0].id;
         for (const it of items) {

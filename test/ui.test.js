@@ -140,7 +140,7 @@ test('checkout validates, creates the order on the server, clears the tray and o
   assert.ok(!('price' in post.body.items[0]) && !('unit_price' in post.body.items[0]));
   const done = sheetEl(dom); assert.ok(done.textContent.includes('طلبك جاهز للإرسال'));
   assert.equal(byClass(done, 'order-number')[0].textContent, '#1');                                        // numeric daily number, no prefix
-  assert.match(byClass(done, 'order-date')[0].textContent, /\d{2}\/\d{2}\/\d{4}/); assert.match(byClass(done, 'order-time')[0].textContent, /\d{2}:\d{2} [صم]/);
+  assert.match(byClass(done, 'order-date')[0].textContent, /\d{1,2} \S+(?: \S+)? \d{4}/);                 // long date, e.g. 21 تشرين الثاني 2026 assert.match(byClass(done, 'order-time')[0].textContent, /\d{2}:\d{2} [صم]/);
   const link = byClass(done, 'track-link')[0].getAttribute('href'); assert.match(link, /^https:\/\/moon\.test\/track\/[A-Za-z0-9_-]{43}$/);
   assert.equal(app.cart.items().length, 0); assert.equal(cups(app).length, 0);
   const nav = dom.location.navigations[0];
@@ -355,4 +355,67 @@ test('phone rules are inside phone media queries and never touch the tray, the c
     assert.ok(block.length > 100, query);
     for (const forbidden of ['.tray', '.cup', '.fly', '.card', '.panel', '.stage', '.grid', '.promo']) assert.ok(!block.includes(forbidden), `${query} touches ${forbidden}`);
   }
+});
+
+// ------------------------------------------------------------------------------ category tabs follow the scroll
+const tabByName = (root, name) => byClass(root, 'tab').find((t) => t.textContent === name);
+const activeTabs = (root) => byClass(root, 'tab').filter((t) => t.classList.contains('active')).map((t) => t.textContent);
+// puts the section called `name` just under the sticky tabs and the others below/above it, like a real scroll position
+const scrollTo = (root, dom, name) => {
+  const panels = byClass(root, 'panel'); const index = panels.findIndex((p) => byClass(p, 'panel-title')[0].textContent === name);
+  panels.forEach((p, i) => { p.getBoundingClientRect = () => ({ top: (i - index) * 700 + 60, bottom: (i - index) * 700 + 700, height: 640, left: 0, width: 360 }); });
+  dom.win.fire('scroll');
+};
+
+test('scrolling highlights the matching category tab: Coffee, Latte, Milkshake, Frappe, Smoothie, and back up', async () => {
+  const { root, dom } = await boot();
+  assert.deepEqual(activeTabs(root), ['القهوة']);
+  for (const name of ['لاتيه', 'ميلك شيك', 'فرابيه', 'سموذي', 'فرابيه', 'القهوة']) {
+    scrollTo(root, dom, name); await flush(10);
+    assert.deepEqual(activeTabs(root), [name], `at ${name}`);                                  // exactly one tab is active, and it is the visible section
+    assert.equal(tabByName(root, name).getAttribute('aria-current'), 'true');
+  }
+  assert.equal(tabByName(root, 'سموذي').getAttribute('aria-current'), 'false');
+});
+
+test('the active tab scrolls into view inside the horizontal tab strip (phones)', async () => {
+  const { root, dom } = await boot();
+  const frappe = tabByName(root, 'فرابيه');
+  scrollTo(root, dom, 'فرابيه'); await flush(10);
+  assert.equal(frappe.scrolled.length, 1); assert.deepEqual(frappe.scrolled[0], { behavior: 'smooth', inline: 'center', block: 'nearest' });
+  scrollTo(root, dom, 'فرابيه'); await flush(10);
+  assert.equal(frappe.scrolled.length, 1);                                                      // no repeated scrolling while the same tab stays active
+});
+
+test('clicking a tab activates it at once and scrolls to its section; the scroll spy waits for the smooth scroll', async () => {
+  const { root, dom } = await boot();
+  const milk = tabByName(root, 'ميلك شيك'); const section = byClass(root, 'panel').find((p) => byClass(p, 'panel-title')[0].textContent === 'ميلك شيك');
+  milk.click();
+  assert.deepEqual(activeTabs(root), ['ميلك شيك']); assert.deepEqual(section.scrolled[0], { behavior: 'smooth', block: 'start' });
+  scrollTo(root, dom, 'القهوة'); await flush(10);                                               // a scroll event in the middle of the animation
+  assert.deepEqual(activeTabs(root), ['ميلك شيك']);
+  await flush(950); scrollTo(root, dom, 'ميلك شيك'); await flush(10);
+  assert.deepEqual(activeTabs(root), ['ميلك شيك']);
+  scrollTo(root, dom, 'سموذي'); await flush(10); assert.deepEqual(activeTabs(root), ['سموذي']);
+});
+
+test('tab highlight also works while searching, in English, and keeps the icon colours right', async () => {
+  const { root, dom } = await boot();
+  button(root, 'English').click();
+  scrollTo(root, dom, 'Frappe'); await flush(10);
+  assert.deepEqual(activeTabs(root), ['Frappe']);
+  const [active] = byClass(root, 'tab').filter((t) => t.classList.contains('active'));
+  assert.ok(decodeURIComponent(byTag(active, 'img')[0].getAttribute('src')).includes('stroke="#000"'));     // black icon on the yellow tab
+  const idle = byClass(root, 'tab').find((t) => !t.classList.contains('active'));
+  assert.ok(decodeURIComponent(byTag(idle, 'img')[0].getAttribute('src')).includes('stroke="#fff"'));
+  const box = byTag(root, 'input').find((i) => i.getAttribute('type') === 'search');
+  box.value = 'oreo'; box.dispatchEvent({ type: 'input', bubbles: true, target: box });
+  assert.equal(byClass(root, 'panel').length, 1);                                               // only Milkshake is left on the page
+  scrollTo(root, dom, 'Milkshake'); await flush(10);
+  assert.deepEqual(activeTabs(root), ['Milkshake']);
+});
+
+test('tab transitions are smooth and the existing design is kept', () => {
+  assert.match(CSS, /\.tab \{[^}]*transition: color \.2s ease/); assert.match(CSS, /\.tab img \{[^}]*transition: background \.2s ease/);
+  assert.match(CSS, /\.tab\.active img \{ background: var\(--primary\)/);
 });

@@ -79,8 +79,8 @@ function createPublicRouter({ db, config, now = () => new Date() }) {
   router.post('/orders', orderLimiter, wrap(async (req, res) => {
     if (!(await schema()).menu) throw httpError(503, 'not_ready');
     const settings = await loadAll(db);
-    const { tracking } = await schema();
-    const { internal_id: _internal, ...result } = await createOrder(db, settings, req.body, now(), { tracking, baseUrl: baseUrl(req) });   // internal ids never leave the server
+    const { tracking, reset } = await schema();
+    const { internal_id: _internal, ...result } = await createOrder(db, settings, req.body, now(), { tracking, orderTime: reset, baseUrl: baseUrl(req) });   // internal ids never leave the server
     res.status(result.duplicate ? 200 : 201).json(result);
   }));
 

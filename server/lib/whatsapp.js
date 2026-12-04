@@ -94,7 +94,7 @@ function buildOrderMessage({ order, items, lang = 'ar', template = '', storeName
   const vars = {
     code: order.number ? String(order.number) : order.code,
     number: order.number ? String(order.number) : '',
-    date: order.date || '',
+    date: (lang === 'en' ? order.date_long_en : order.date_long_ar) || order.date || '',
     time: (lang === 'en' ? order.time_en : order.time_ar) || '',
     tracking_link: order.tracking_url || '',
     name: order.customer_name,

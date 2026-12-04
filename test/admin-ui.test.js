@@ -16,11 +16,14 @@ const { createPublicRouter } = require('../server/lib/publicRouter');
 const { createAdminRouter } = require('../server/lib/adminRouter');
 const { installDom, all, byClass, byTag, withText, flush, type } = require('./helpers/fake-dom');
 
-const config = { sessionSecret: 's'.repeat(40), setupToken: 'setup-token-123', isProd: false };
+const RECOVERY_KEY = 'recovery-key-0123456789-abcdefghijklmnop';
+const baseConfig = { sessionSecret: 's'.repeat(40), setupToken: 'setup-token-123', isProd: false };
+const config = baseConfig;
 const PW = 'correct horse battery';
 let run = 0;
 
-async function boot({ db: given, migrations } = {}) {
+async function boot({ db: given, migrations, recoveryKey = RECOVERY_KEY, hash = '' } = {}) {
+  const config = { ...baseConfig, recoveryKey };
   const db = given || (migrations ? createTestDb({ migrations }) : await freshDb());
   const now = () => new Date('2026-11-02T05:00:00Z');   // fixed clock: Monday 07:00 in Beirut, so results never depend on when the tests run
   const pub = createPublicRouter({ db, config, now }); const adm = createAdminRouter({ db, config, now });
@@ -38,7 +41,7 @@ async function boot({ db: given, migrations } = {}) {
     if (res.cleared) delete jar.mc_session;
     return { ok: res.statusCode < 400, status: res.statusCode, json: async () => JSON.parse(JSON.stringify(res.body === undefined ? null : res.body)) };
   };
-  const dom = installDom({ fetchImpl });
+  const dom = installDom({ fetchImpl, hash });
   dom.root.setAttribute('id', 'admin');
   dom.win.confirm = () => true;
   const core = await import('../public/admin/core.js');
@@ -199,13 +202,13 @@ test('orders tab: list, details, status change; account tab: password change', a
   const made = await dispatch(pub, { method: 'POST', url: '/orders', body: { customer_name: 'Sara Haddad', phone: '71123456', fulfillment: 'delivery', address: 'Sibline road', items: [{ product_id: mango.id, size_id: mango.sid, quantity: 2 }] } });
   await setupAndLogin(ctx);
   const row = byClass(root, 'order-row')[0];
-  assert.ok(row.textContent.includes(`#${made.body.order.number}`) && row.textContent.includes('Sara Haddad') && row.textContent.includes('طلب جديد') && row.textContent.includes(made.body.order.date));
+  assert.ok(row.textContent.includes(`#${made.body.order.number}`) && row.textContent.includes('Sara Haddad') && row.textContent.includes('تم استلام الطلب') && row.textContent.includes(made.body.order.date));
   row.click(); await flush(40);
   const s = sheetEl(dom);
   assert.ok(s.textContent.includes('Mango (كبير) × 2') && s.textContent.includes('Sibline road') && s.textContent.includes('650,000'));
   all(s, (n) => n.tagName === 'BUTTON' && n.dataset.status === 'confirmed')[0].click(); await flush(80);
   assert.equal((await db.query('SELECT status FROM orders')).rows[0].status, 'confirmed');
-  assert.ok(byClass(root, 'order-row')[0].textContent.includes('تم قبول الطلب'));
+  assert.ok(byClass(root, 'order-row')[0].textContent.includes('تم تأكيد الطلب'));
   const sel = inputOf(root, 'الحالة'); sel.value = 'cancelled'; sel.dispatchEvent({ type: 'change', bubbles: true, target: sel }); await flush(60);
   assert.equal(byClass(root, 'order-row').length, 0);
 
@@ -407,6 +410,85 @@ test('Admin orders on a phone-sized list: number + date + time, search, date fil
   all(s, (n) => n.dataset && n.dataset.status === 'ready')[0].click(); await until(() => sheetEl(dom) === undefined);
   assert.equal((await db.query('SELECT status FROM orders WHERE id = $1', [pick.internal_id])).rows[0].status, 'ready');
   rows()[0].click(); await until(() => sheetEl(dom));                                   // the delivery order
-  assert.deepEqual(statuses(), ['whatsapp_prepared', 'confirmed', 'preparing', 'out_for_delivery', 'completed', 'cancelled']);
-  assert.ok(sheetEl(dom).textContent.includes('مع المندوب') && !sheetEl(dom).textContent.includes('جاهز للاستلام'));
+  assert.deepEqual(statuses(), ['whatsapp_prepared', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'completed', 'cancelled']);   // delivery: the six stages
+  assert.ok(sheetEl(dom).textContent.includes('الطلب بالطريق') && sheetEl(dom).textContent.includes('الطلب جاهز'));
+});
+
+
+// ------------------------------------------------------------------------- forgot password
+const signOut = async (root) => { btn(root, 'خروج').click(); await until(() => root.textContent.includes('تسجيل الدخول') && !root.textContent.includes('خروج')); };
+const fillLogin = (root, login, password) => { const i = byTag(root, 'input'); type(i[0], login); type(i[1], password); };
+
+test('the login page has a "Forgot password?" link right under the password field', async () => {
+  const ctx = await boot(); const { root } = ctx;
+  await setupAndLogin(ctx); await signOut(root);
+  const link = byId(root, 'forgot-link');
+  assert.ok(link && link.textContent === 'نسيت كلمة المرور؟');
+  const pwField = all(root, (n) => n.classList.contains('field') && n.children[0] && n.children[0].textContent === 'كلمة المرور')[0];
+  const siblings = pwField.parentNode.children; assert.equal(siblings[siblings.indexOf(pwField) + 1], link);        // the very next element after the password field
+});
+
+test('forgot password with the recovery key: key -> new password -> sign in; wrong details get one generic message', async () => {
+  const ctx = await boot(); const { root, db } = ctx;
+  await setupAndLogin(ctx); await signOut(root);
+  byId(root, 'forgot-link').click();
+  assert.ok(root.textContent.includes('استرجاع كلمة المرور'));
+  let i = byTag(root, 'input'); type(i[0], 'owner@moon.cafe'); type(i[1], 'not the key'); btn(root, 'متابعة').click();
+  await until(() => root.textContent.includes('البيانات غير صحيحة'));
+  type(byTag(root, 'input')[0], 'nobody@moon.cafe'); type(byTag(root, 'input')[1], RECOVERY_KEY); btn(root, 'متابعة').click();
+  await until(() => root.textContent.includes('البيانات غير صحيحة'));                                              // unknown account: same message, nothing revealed
+  assert.equal((await db.query('SELECT count(*) AS n FROM admin_password_resets')).rows[0].n, 0);
+  type(byTag(root, 'input')[0], 'owner@moon.cafe'); type(byTag(root, 'input')[1], RECOVERY_KEY); btn(root, 'متابعة').click();
+  await until(() => root.textContent.includes('تعيين كلمة مرور جديدة'));
+  i = byTag(root, 'input'); type(i[0], 'short'); type(i[1], 'short'); btn(root, 'حفظ').click(); await flush(20);
+  assert.ok(root.textContent.includes('10 أحرف'));
+  i = byTag(root, 'input'); type(i[0], 'a completely new password'); type(i[1], 'a completely new password'); btn(root, 'حفظ').click();
+  await until(() => root.textContent.includes('تم تغيير كلمة المرور'));
+  fillLogin(root, 'owner@moon.cafe', 'correct horse battery'); btn(root, 'تسجيل الدخول').click();
+  await until(() => root.textContent.includes('البريد أو كلمة المرور غير صحيحة'));                                // the old password is dead
+  fillLogin(root, 'owner@moon.cafe', 'a completely new password'); btn(root, 'تسجيل الدخول').click();
+  await until(() => byClass(root, 'tab').length === 9);
+});
+
+test('without ADMIN_RECOVERY_KEY the forgot page explains what to do and offers no form', async () => {
+  const ctx = await boot({ recoveryKey: '' }); const { root } = ctx;
+  await setupAndLogin(ctx); await signOut(root);
+  byId(root, 'forgot-link').click();
+  assert.ok(root.textContent.includes('ADMIN_RECOVERY_KEY') && root.textContent.includes('مفتاح الاسترجاع غير مضبوط'));
+  assert.equal(byTag(root, 'input').length, 0); assert.equal(withText(root, 'متابعة', 'button').length, 0);
+  btn(root, 'رجوع لتسجيل الدخول').click(); assert.ok(byId(root, 'forgot-link'));
+});
+
+test('a Super Admin creates a one-time link for an employee; the employee opens it, sets a password, and the link is dead afterwards', async () => {
+  const ctx = await boot(); const { root, dom, db } = ctx;
+  await setupAndLogin(ctx);
+  const created = await users.createUser(db, await bossOf(db), { full_name: 'Ahmad Khalil', username: 'ahmad', role: 'staff', password: 'correct horse battery' });
+  tab(root, 'staff').click(); await until(() => byClass(root, 'list-row').some((r) => r.textContent.includes('Ahmad Khalil')));
+  btn(all(root, (n) => n.classList.contains('list-row') && n.textContent.includes('Ahmad Khalil'))[0], 'تعديل').click();
+  all(sheetEl(dom), (n) => n.dataset && n.dataset.act === 'reset-link')[0].click();
+  await until(() => byId(sheetEl(dom), 'reset-link-url'));
+  const url = byId(sheetEl(dom), 'reset-link-url').value;
+  assert.match(url, /^https:\/\/moon\.test\/admin\/#\/reset\/[A-Za-z0-9_-]{43}$/);
+  assert.ok(sheetEl(dom).textContent.includes('30 دقيقة'));
+  const token = url.split('/reset/')[1];
+  const row = (await db.query('SELECT token_hash, admin_id FROM admin_password_resets')).rows[0];
+  assert.deepEqual([row.admin_id, row.token_hash === token], [created.id, false]);                              // stored hashed
+
+  // the employee, on another phone, opens the link
+  const phone = await boot({ db, hash: `#/reset/${token}` });
+  await until(() => phone.root.textContent.includes('تعيين كلمة مرور جديدة'));
+  assert.equal(phone.dom.win.location.hash, '');                                                                  // removed from the address bar at once
+  const i = byTag(phone.root, 'input'); type(i[0], 'ahmad has a new password'); type(i[1], 'ahmad has a new password'); btn(phone.root, 'حفظ').click();
+  await until(() => phone.root.textContent.includes('تم تغيير كلمة المرور'));
+  fillLogin(phone.root, 'ahmad', 'ahmad has a new password'); btn(phone.root, 'تسجيل الدخول').click();
+  await until(() => byClass(phone.root, 'tab').length === 2);                                                    // staff: Orders and Account only
+  const again = await boot({ db, hash: `#/reset/${token}` });                                                     // the same link a second time
+  await until(() => byId(again.root, 'reset-invalid'));
+  assert.ok(again.root.textContent.includes('غير صالح أو منتهي أو مستخدم'));
+});
+
+test('an invalid reset link only shows an error', async () => {
+  const ctx = await boot({ hash: `#/reset/${'A'.repeat(43)}` });
+  await until(() => byId(ctx.root, 'reset-invalid'));
+  assert.equal(byTag(ctx.root, 'input').length, 0);
 });

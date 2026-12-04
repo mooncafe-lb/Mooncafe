@@ -42,9 +42,9 @@ const text = (root, id) => { const el = all(root, (n) => n.attrs && n.attrs.get(
 
 test('tracking page shows the number, full date, exact time, type, items, total, status and the timeline', async () => {
   const { root, dom } = await boot();
-  assert.equal(text(root, 'order-number'), '#1'); assert.equal(text(root, 'order-date'), '04/11/2026'); assert.equal(text(root, 'order-time'), '01:45 م');
-  assert.equal(text(root, 'order-status'), 'طلب جديد'); assert.equal(text(root, 'order-type'), 'توصيل'); assert.equal(text(root, 'order-total'), '650,000 ل.ل.');
-  assert.equal(stages(root), 'whatsapp_prepared:current confirmed:pending preparing:pending out_for_delivery:pending completed:pending');
+  assert.equal(text(root, 'order-number'), '#1'); assert.equal(text(root, 'order-date'), '4 تشرين الثاني 2026'); assert.equal(text(root, 'order-time'), '01:45 م');
+  assert.equal(text(root, 'order-status'), 'تم استلام الطلب'); assert.equal(text(root, 'order-type'), 'توصيل'); assert.equal(text(root, 'order-total'), '650,000 ل.ل.');
+  assert.equal(stages(root), 'whatsapp_prepared:current confirmed:pending preparing:pending ready:pending out_for_delivery:pending completed:pending');
   assert.ok(root.textContent.includes('Mango × 2') && root.textContent.includes('آخر تحديث'));
   assert.equal(dom.doc.documentElement.dir, 'rtl');
   for (const secret of ['Sara Haddad', '71123456', 'Sibline', 'private note', 'MC-']) assert.ok(!root.textContent.includes(secret), `shown: ${secret}`);
@@ -55,21 +55,22 @@ test('tracking page shows the number, full date, exact time, type, items, total,
 test('the page follows status changes made by the staff (refresh) and can be shown in English', async () => {
   const { root, page, move, dom } = await boot();
   await move('confirmed'); await page.refresh();
-  assert.equal(text(root, 'order-status'), 'تم قبول الطلب'); assert.equal(stages(root), 'whatsapp_prepared:done confirmed:current preparing:pending out_for_delivery:pending completed:pending');
-  await move('preparing'); await move('out_for_delivery'); await page.refresh();
-  assert.equal(text(root, 'order-status'), 'مع المندوب');
+  assert.equal(text(root, 'order-status'), 'تم تأكيد الطلب'); assert.equal(stages(root), 'whatsapp_prepared:done confirmed:current preparing:pending ready:pending out_for_delivery:pending completed:pending');
+  await move('preparing'); await move('ready'); await move('out_for_delivery'); await page.refresh();
+  assert.equal(text(root, 'order-status'), 'الطلب بالطريق');
   assert.ok(byClass(root, 'stage').filter((s) => s.dataset.state === 'done').every((s) => s.textContent.includes('/2026')));   // finished stages show their time
   withText(root, 'English', 'button')[0].click();
-  assert.equal(dom.doc.documentElement.dir, 'ltr'); assert.equal(text(root, 'order-status'), 'Out for Delivery'); assert.equal(text(root, 'order-time'), '01:45 PM');
-  assert.deepEqual(byClass(root, 'stage-name').map((n) => n.textContent), ['New Order', 'Accepted', 'Preparing', 'Out for Delivery', 'Delivered']);
+  assert.equal(dom.doc.documentElement.dir, 'ltr'); assert.equal(text(root, 'order-status'), 'Out for Delivery'); assert.equal(text(root, 'order-time'), '01:45 PM'); assert.equal(text(root, 'order-date'), '4 November 2026');
+  assert.deepEqual(byClass(root, 'stage-name').map((n) => n.textContent), ['Order Received', 'Confirmed', 'Preparing', 'Ready', 'Out for Delivery', 'Delivered']);
 });
 
 test('pickup orders show the pickup stages', async () => {
   const { root, page, move } = await boot({ fulfillment: 'pickup', statuses: ['confirmed', 'preparing', 'ready'] });
   await page.refresh();
-  assert.equal(text(root, 'order-type'), 'استلام'); assert.equal(text(root, 'order-status'), 'جاهز للاستلام');
+  assert.equal(text(root, 'order-type'), 'استلام'); assert.equal(text(root, 'order-status'), 'الطلب جاهز');
   assert.equal(stages(root), 'whatsapp_prepared:done confirmed:done preparing:done ready:current completed:pending');
-  await move('completed'); await page.refresh(); assert.equal(text(root, 'order-status'), 'تم التسليم');
+  assert.ok(!root.textContent.includes('الطلب بالطريق'));                              // pickup never shows Out for Delivery
+  await move('completed'); await page.refresh(); assert.equal(text(root, 'order-status'), 'تم الاستلام');
 });
 
 test('after delivery: Lebanese thank-you, star rating, then the Google Maps link if configured', async () => {
@@ -91,4 +92,14 @@ test('an invalid or guessed link shows a clear message and no order data', async
   const { root, calls } = await boot({ token: 'x'.repeat(43) });
   assert.ok(root.textContent.includes('رابط التتبع غير صحيح'));
   assert.equal(calls.find((c) => c.url.includes('/api/track/')).status, 404); assert.equal(byClass(root, 'trk-number').length, 0);
+});
+
+test('the page offers a way to get help: the cafe WhatsApp (with the order number) and phone', async () => {
+  const { root, db, page } = await boot();
+  await setSetting(db, 'store', { name_en: 'Moon Cafe', name_ar: '', phone: '78 964 984' });
+  await page.refresh();
+  const wa = all(root, (n) => n.attrs && n.attrs.get('id') === 'help-whatsapp')[0]; const call = all(root, (n) => n.attrs && n.attrs.get('id') === 'help-call')[0];
+  assert.ok(wa.getAttribute('href').startsWith('https://wa.me/96178964984?text=')); assert.ok(decodeURIComponent(wa.getAttribute('href')).includes('#1 - 4 تشرين الثاني 2026'));
+  assert.equal(call.getAttribute('href'), 'tel:+96178964984');
+  for (const secret of ['71123456', 'Sara', 'Sibline']) assert.ok(!decodeURIComponent(wa.getAttribute('href')).includes(secret));
 });

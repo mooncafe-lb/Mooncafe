@@ -8,6 +8,7 @@ const orders = require('./orders');
 const { saveImage } = require('./images');
 const users = require('./users');
 const staff = require('./staff');
+const reset = require('./passwordReset');
 const { can } = require('./permissions');
 
 const toId = (v) => {
@@ -23,6 +24,8 @@ function createAdminRouter({ db, config, now = () => new Date() }) {
   const guard = auth.requireAdmin(db, config, now);
   const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, key: 'admin-login' });
   const setupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, key: 'admin-setup' });
+  const recoverLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 5, key: 'admin-recover' });
+  const resetLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, key: 'admin-reset' });
 
   const needReady = wrap(async (req, res, next) => {
     const s = await schema();
@@ -38,7 +41,10 @@ function createAdminRouter({ db, config, now = () => new Date() }) {
     if (!s.admin || !s.menu || !s.staff) return res.json({ ready: false, menu: s.menu, admin: s.admin, staff: s.staff });
     const admin = await auth.sessionAdmin(db, config, req.cookies && req.cookies[auth.COOKIE], now());
     const none = (await auth.adminCount(db)) === 0;
-    return res.json({ ready: true, admin, setup_available: none && !!config.setupToken, setup_token_missing: none && !config.setupToken });
+    return res.json({
+      ready: true, admin, setup_available: none && !!config.setupToken, setup_token_missing: none && !config.setupToken,
+      reset_ready: s.reset, recovery_configured: reset.recoveryEnabled(config),
+    });
   }));
 
   router.post('/setup', setupLimiter, needReady, wrap(async (req, res) => {
@@ -52,6 +58,29 @@ function createAdminRouter({ db, config, now = () => new Date() }) {
     const r = await auth.login(db, config, req.body, { ip: req.ip, ua: req.get('user-agent') }, now());
     res.cookie(auth.COOKIE, r.token, auth.cookieOptions(config, r.maxAge));
     res.json({ ok: true, admin: r.admin });
+  }));
+
+  // ---- forgotten password (no e-mail): recovery key or a one-time link made by an administrator
+  const needReset = wrap(async (req, res, next) => {
+    const s = await schema();
+    if (!s.admin || !s.reset) return res.status(503).json({ error: 'not_ready', reset: s.reset });
+    return next();
+  });
+  router.post('/password/recover', recoverLimiter, needReset, wrap(async (req, res) => {
+    if (!auth.checkCsrf(req)) throw httpError(403, 'csrf');
+    res.set('Cache-Control', 'no-store');
+    res.json(await reset.recover(db, config, req.body, now()));
+  }));
+  router.post('/password/check', resetLimiter, needReset, wrap(async (req, res) => {
+    if (!auth.checkCsrf(req)) throw httpError(403, 'csrf');
+    await reset.checkToken(db, config, (req.body || {}).token, now());
+    res.json({ ok: true });
+  }));
+  router.post('/password/reset', resetLimiter, needReset, wrap(async (req, res) => {
+    if (!auth.checkCsrf(req)) throw httpError(403, 'csrf');
+    await reset.resetWithToken(db, config, req.body, now());
+    res.clearCookie(auth.COOKIE, { path: '/' });
+    res.json({ ok: true });
   }));
 
   router.post('/logout', wrap(async (req, res) => {
@@ -113,6 +142,12 @@ function createAdminRouter({ db, config, now = () => new Date() }) {
   router.post('/users', wrap(async (req, res) => res.status(201).json(await users.createUser(db, req.admin, req.body))));
   router.put('/users/:id', wrap(async (req, res) => { await users.updateUser(db, req.admin, toId(req.params.id), req.body); res.json({ ok: true }); }));
   router.delete('/users/:id', wrap(async (req, res) => { await users.deleteUser(db, req.admin, toId(req.params.id)); res.json({ ok: true }); }));
+  router.post('/users/:id/reset-link', wrap(async (req, res) => {
+    if (!(await schema()).reset) throw httpError(503, 'not_ready');
+    const issued = await reset.createLink(db, config, req.admin, toId(req.params.id), now());
+    res.set('Cache-Control', 'no-store');
+    res.status(201).json({ ...issued, path: `/admin/#/reset/${issued.token}` });
+  }));
   router.get('/staff', need('staff.view'), wrap(async (req, res) => res.json(await staff.staffDashboard(db, { tracking: (await schema()).tracking }))));
   router.get('/staff/:id/history', need('staff.view'), wrap(async (req, res) => res.json(await staff.staffHistory(db, toId(req.params.id), { tracking: (await schema()).tracking }))));
 

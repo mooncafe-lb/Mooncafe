@@ -10,8 +10,8 @@ const { createTestDb, applyMigration } = require('./helpers/db');
 const DIR = path.join(__dirname, '..', 'migrations');
 const files = fs.readdirSync(DIR).filter((f) => /^\d+_.+\.sql$/.test(f)).sort();
 
-test('migration files are numbered 001..006 with no gaps and no duplicates', () => {
-  assert.deepEqual(files, ['001_init.sql', '002_menu_structure.sql', '003_seed_menu.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql']);
+test('migration files are numbered 001..007 with no gaps and no duplicates', () => {
+  assert.deepEqual(files, ['001_init.sql', '002_menu_structure.sql', '003_seed_menu.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql']);
 });
 
 test('002, 003 and 004 contain no DROP TABLE/COLUMN, TRUNCATE or DELETE', () => {
@@ -43,6 +43,7 @@ test('002 and 004 keep every existing row (admins, settings, images, products, o
   applyMigration(db, '004_admin_security.sql');
   applyMigration(db, '005_staff_and_order_tracking.sql');
   applyMigration(db, '006_order_tracking.sql');
+  applyMigration(db, '007_password_reset_and_order_time.sql');
   // the two portable data statements of 002 (the rest is PostgreSQL-only and is covered by the dry-run on Render)
   await db.query("INSERT INTO product_sizes (product_id, name_ar, name_en, price_lbp, sort_order) SELECT p.id, 'عادي', 'Regular', NULLIF(p.price_lbp, 0), 0 FROM products p WHERE NOT EXISTS (SELECT 1 FROM product_sizes s WHERE s.product_id = p.id)");
   await db.query('INSERT INTO order_status_history (order_id, status, created_at) SELECT id, status, created_at FROM orders');
@@ -100,4 +101,35 @@ test('006 is additive: a counter table, new nullable columns and indexes; no dat
   assert.match(sql, /CREATE UNIQUE INDEX orders_order_date_number_uq\s+ON orders \(order_date, daily_number\)/);
   assert.match(sql, /CREATE UNIQUE INDEX orders_tracking_token_uq\s+ON orders \(tracking_token\)/);
   assert.ok(!/UNIQUE[^\n]*\(daily_number\)/.test(sql));
+});
+
+test('007 is additive: one table, one nullable column, one guard trigger; tokens are never stored in clear', () => {
+  const sql = fs.readFileSync(path.join(DIR, '007_password_reset_and_order_time.sql'), 'utf8').replace(/--[^\n]*/g, '');
+  assert.ok(!/DELETE\s+FROM|TRUNCATE|DROP\s|^\s*INSERT\b/im.test(sql));
+  assert.deepEqual([...sql.matchAll(/^CREATE TABLE (\w+)/gim)].map((m) => m[1]), ['admin_password_resets']);
+  assert.deepEqual([...sql.matchAll(/ALTER TABLE orders ADD COLUMN (\w+ \w+)/g)].map((m) => m[1]), ['order_time time']);
+  assert.match(sql, /token_hash\s+text NOT NULL UNIQUE/); assert.ok(!/\btoken\s+text/.test(sql));       // only a hash column exists
+  assert.match(sql, /expires_at\s+timestamptz NOT NULL/); assert.match(sql, /used_at\s+timestamptz/);
+  assert.match(sql, /CREATE TRIGGER orders_keep_daily_number_trg BEFORE UPDATE ON orders/);
+  assert.ok(!/^\s*UPDATE\s+\w+\s+SET/im.test(sql));                                                       // no data is rewritten
+});
+
+test('a daily number can never be changed after it was given (database guard) and order_time is stored with it', async () => {
+  const { freshDb } = require('./helpers/fixtures');
+  const orders = require('../server/lib/orders');
+  const { loadAll } = require('../server/lib/settings');
+  const db = await freshDb();
+  const mango = (await db.query("SELECT p.id, s.id AS sid FROM products p JOIN product_sizes s ON s.product_id=p.id WHERE p.name_en='Mango' AND s.name_en='Large'")).rows[0];
+  const r = await orders.createOrder(db, await loadAll(db), { customer_name: 'Sara', phone: '71123456', fulfillment: 'pickup', items: [{ product_id: mango.id, size_id: mango.sid, quantity: 1 }] }, new Date('2026-11-04T11:45:30Z'), { tracking: true, orderTime: true, baseUrl: 'https://moon.test' });
+  const row = (await db.query('SELECT order_date, order_time, daily_number, created_at FROM orders')).rows[0];
+  assert.deepEqual([row.order_date, row.order_time, row.daily_number], ['2026-11-04', '13:45:30', 1]);        // date, local time and daily number are three separate columns
+  assert.equal(new Date(row.created_at).toISOString(), '2026-11-04T11:45:30.000Z');
+  await assert.rejects(db.query('UPDATE orders SET daily_number = 9 WHERE id = $1', [r.internal_id]), /cannot be changed/);
+  await assert.rejects(db.query("UPDATE orders SET order_date = '2026-11-05' WHERE id = $1", [r.internal_id]), /cannot be changed/);
+  await db.query("UPDATE orders SET status = 'confirmed', notes = 'x' WHERE id = $1", [r.internal_id]);        // everything else can still change
+  assert.equal((await db.query('SELECT daily_number FROM orders')).rows[0].daily_number, 1);
+  await db.query("INSERT INTO orders (public_code, customer_name, phone, fulfillment, subtotal_lbp, delivery_fee_lbp, total_lbp) VALUES ('MC-OLD222','x','+9617','pickup',1,0,1)");
+  await db.query("UPDATE orders SET notes = 'old' WHERE public_code = 'MC-OLD222'");                           // old orders (no number yet) are not blocked
+  const src = ['orders.js', 'adminService.js', 'staff.js', 'tracking.js', 'users.js'].map((f) => fs.readFileSync(path.join(__dirname, '..', 'server', 'lib', f), 'utf8')).join('\n');
+  assert.ok(!/UPDATE orders SET[^`'"]*(daily_number|order_date|order_time)/.test(src));                      // the application never writes these after creation
 });

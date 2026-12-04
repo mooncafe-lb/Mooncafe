@@ -57,7 +57,17 @@ export function renderStaff(container) {
         if (!confirmDialog(t('yes_delete'))) return;
         try { await call(`/users/${u.id}`, { method: 'DELETE' }); toast(t('deleted')); close(); await load(); } catch (e) { msg.textContent = errorText(e); }
       };
+      const linkBox = h('div', { class: 'notice info', style: { display: 'none' } });
+      const makeLink = async () => {
+        try {
+          const r = await call(`/users/${u.id}/reset-link`, { method: 'POST' });
+          const url = `${(window.location && window.location.origin) || ''}${r.path}`;
+          const input = h('input', { class: 'input', readOnly: true, value: url, dir: 'ltr', id: 'reset-link-url', 'aria-label': t('reset_link_label') });
+          linkBox.style.display = ''; clear(linkBox, h('b', null, t('reset_link_label')), input, h('small', { class: 'hint' }, t('reset_link_help')));
+        } catch (e) { msg.textContent = errorText(e); }
+      };
       body.appendChild(h('div', null, f.full_name.el, f.username.el, f.email.el, superAdmin || !u ? f.role.el : null, f.password.el, f.active.el, msg,
+        u && (superAdmin || u.role === 'staff') && u.is_active ? h('button', { class: 'btn ghost small', type: 'button', dataset: { act: 'reset-link' }, onClick: makeLink }, t('make_reset_link')) : null, linkBox,
         h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', dataset: { act: 'save-user' }, onClick: save }, t('save')),
           u && superAdmin && u.id !== state.admin.id ? h('button', { class: 'btn ghost', type: 'button', dataset: { act: 'delete-user' }, onClick: del }, t('delete')) : null)));
     });

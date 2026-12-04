@@ -235,16 +235,62 @@ function renderSections() {
   if (state.error) { clear(sectionsEl, h('div', { class: 'state' }, h('p', null, t('load_failed')), h('button', { class: 'btn', type: 'button', onClick: load }, t('retry')))); return; }
   if (!state.menu) { clear(sectionsEl, h('div', { class: 'spinner', role: 'status', 'aria-label': t('loading') })); return; }
   const shown = state.menu.categories.map((c) => ({ c, products: c.products.filter(matches) })).filter((x) => x.products.length);
-  clear(sectionsEl, shown.length ? shown.map(({ c, products }) => h('section', { class: 'panel', id: `cat-${c.id}` },
+  clear(sectionsEl, shown.length ? shown.map(({ c, products }) => h('section', { class: 'panel', id: `cat-${c.id}`, dataset: { cat: String(c.id) } },
     h('h2', { class: 'panel-title' }, i18n.name(c)), h('div', { class: 'grid' }, products.map(productCard))))
     : h('div', { class: 'state' }, t('no_results')));
 }
 
+// ---- category tabs: one active tab, always the category the customer is looking at
+const iconImg = (tab) => tab.children[0];
+function paintTab(tab, active) {
+  tab.classList.toggle('active', active);
+  tab.setAttribute('aria-current', active ? 'true' : 'false');
+  const cat = (state.menu ? state.menu.categories : []).find((c) => String(c.id) === tab.dataset.cat);
+  if (cat && iconImg(tab)) iconImg(tab).setAttribute('src', iconFor(cat.name_en, active ? '#000' : '#fff'));       // the icon turns black on the yellow tab
+}
+// keeps the active tab inside the horizontal strip (it scrolls the strip, not the page)
+function revealTab(tab) {
+  if (tab && tab.scrollIntoView) tab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+}
+function setActive(id, { reveal = true } = {}) {
+  if (id === undefined || id === null) return;
+  const changed = state.active !== id;
+  state.active = id;
+  let activeTab = null;
+  for (const tab of tabsEl.children) { const on = tab.dataset.cat === String(id); paintTab(tab, on); if (on) activeTab = tab; }
+  if (changed && reveal) revealTab(activeTab);
+}
+let spyLockUntil = 0;
+function selectCategory(id) {
+  setActive(id);
+  spyLockUntil = Date.now() + 900;                                   // let the smooth scroll finish without the spy flipping the tab back
+  const el = document.getElementById(`cat-${id}`);
+  if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+// the section that is "being read": the last one whose top has passed just under the sticky tabs
+function visibleCategory() {
+  const sections = sectionsEl.children.filter((s) => s.dataset && s.dataset.cat);
+  if (!sections.length) return null;
+  const line = tabsEl.getBoundingClientRect().bottom + 24;
+  let current = sections[0];
+  for (const s of sections) { if (s.getBoundingClientRect().top <= line) current = s; else break; }
+  const atBottom = Number.isFinite(window.innerHeight + window.scrollY) && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+  if (atBottom) current = sections[sections.length - 1];             // the last (short) section can never reach the top of the screen
+  return Number(current.dataset.cat);
+}
+let spyQueued = false;
+function onScroll() {
+  if (spyQueued || Date.now() < spyLockUntil) return;
+  spyQueued = true;
+  (globalThis.requestAnimationFrame || ((fn) => setTimeout(fn, 16)))(() => { spyQueued = false; setActive(visibleCategory()); });
+}
+if (window.addEventListener) { window.addEventListener('scroll', onScroll, { passive: true }); window.addEventListener('resize', onScroll); }
+
 function renderTabs() {
   const cats = state.menu ? state.menu.categories : [];
   clear(tabsEl, cats.map((c) => h('button', {
-    class: `tab${c.id === state.active ? ' active' : ''}`, type: 'button', dataset: { cat: String(c.id) },
-    onClick: () => { state.active = c.id; const el = document.getElementById(`cat-${c.id}`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth' }); renderTabs(); },
+    class: `tab${c.id === state.active ? ' active' : ''}`, type: 'button', dataset: { cat: String(c.id) }, 'aria-current': c.id === state.active ? 'true' : 'false',
+    onClick: () => selectCategory(c.id),
   }, h('img', { src: iconFor(c.name_en, c.id === state.active ? '#000' : '#fff'), alt: '' }), h('span', null, i18n.name(c)))));
 }
 

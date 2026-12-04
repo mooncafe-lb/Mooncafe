@@ -25,7 +25,8 @@ export async function call(path, { method = 'GET', body, raw, headers = {} } = {
   } catch (_) { throw new CallError(0, { error: 'network' }); }
   let data = null;
   try { data = await res.json(); } catch (_) { /* empty */ }
-  if (res.status === 401 && path !== '/login') state.onUnauthorized();
+  // a 401 from the public sign-in / recovery endpoints is just a wrong answer, not an expired session
+  if (res.status === 401 && path !== '/login' && !path.startsWith('/password/')) state.onUnauthorized();
   if (!res.ok) throw new CallError(res.status, data);
   return data;
 }
@@ -43,6 +44,10 @@ export function errorText(err) {
   if (b.error === 'unsupported_image_type') return t('err_img_type');
   if (b.error === 'image_save_failed') return t('err_img_upload');
   if (b.error === 'image_unreachable') return t('err_img_unreachable');
+  if (b.error === 'invalid_recovery') return t('err_recovery');
+  if (b.error === 'recovery_disabled') return t('err_recovery_disabled');
+  if (b.error === 'invalid_token') return t('err_reset_invalid');
+  if (b.error === 'too_many_requests' || err.status === 429 && b.error !== 'account_locked') return t('err_too_many');
   if (b.error === 'username_taken' || b.error === 'email_taken') return t('err_taken');
   if (b.error === 'forbidden' || err.status === 403) return t('err_forbidden');
   if (b.error === 'last_super_admin') return t('err_last_super');

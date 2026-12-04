@@ -26,8 +26,8 @@ Stack: Node 20+, Express, PostgreSQL (Render). No build step. Start: `npm start`
 
 Migrations: `001` base schema, `002` menu structure, `003` menu seed (34 products, Coffee unpriced),
 `004` admin sessions, `005` staff accounts, order assignment and activity log, `006` daily order numbers,
-private tracking links and customer rating. Never edit an applied migration: add a new numbered file.
-All of 002-006 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is applied the shop keeps working exactly as before
+private tracking links and customer rating, `007` dashboard password-reset tokens, the order's local time column and a guard that keeps a daily number unchangeable. Never edit an applied migration: add a new numbered file.
+All of 002-007 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is applied the shop keeps working exactly as before
 (old order reference, no tracking link); the tracking features switch on by themselves once 006 is applied.
 
 ## First run
@@ -53,17 +53,29 @@ All of 002-006 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is appl
 * Permissions are checked on the server on every request (`server/lib/permissions.js`); the browser only hides buttons.
   The last active Super Admin cannot be disabled, demoted or deleted; nobody can disable or delete their own account.
 
+## Forgotten dashboard password (no e-mail needed)
+
+* **Login page > "Forgot password?"**. There is no public "send me a reset" button, so nobody can take over an account from outside.
+* **Recovery key:** add the Render variable `ADMIN_RECOVERY_KEY` (a long random text, 32+ characters), redeploy, then open "Forgot password?",
+  enter your username/e-mail and the key. The server issues a one-time token (15 minutes), you choose a new password. Wrong key, unknown
+  account and disabled account all give the same answer.
+* **One-time link for employees:** Staff tab > edit user > "Create a password reset link" (Super Admin for anyone, Manager for staff only).
+  The link works once for 30 minutes and looks like `/admin/#/reset/<token>`: the part after `#` is never sent to the server and is removed from the address bar.
+* Tokens are stored only as a keyed hash, are single-use, expire, and a reset signs the account out of every browser and clears a lockout.
+  Needs migration 007. Roles and permissions are never changed by a reset.
+
 ## Order numbers and tracking
 
 * Every order gets a **daily number** (1, 2, 3 ...) that restarts at 1 each day of the **Asia/Beirut** calendar, shown with the
-  date and exact time (`Order #3, 04/11/2026, 01:45 PM`) on the confirmation, the tracking page, the WhatsApp message and in Admin.
+  date and exact time (`Order #12, 21 November 2026, 07:35 AM`; compact `21/11/2026` in the Admin list) on the confirmation, the tracking page, the WhatsApp message and in Admin.
+  Date (`order_date`), local time (`order_time`) and number (`daily_number`) are separate columns; the number can never be changed after creation.
 * The number comes from a per-day counter row (`order_counters`) incremented by one atomic statement in the same transaction that
   saves the order, never from counting rows. The unique key of an order is its internal id; (order_date, daily_number) is also unique.
 * The exact instant is stored in UTC (`created_at`); `order_date` is its Beirut calendar date.
 * Each order has a secret 256-bit tracking token. The page `/track/<token>` and `GET /api/track/<token>` accept nothing else, never show
   the customer's name, phone, address or notes, and are rate limited.
-* Stages: pickup = New, Accepted, Preparing, Ready for Pickup, Delivered; delivery = New, Accepted, Preparing, Out for Delivery, Delivered
-  (plus Cancelled). The page refreshes itself every 10 seconds.
+* Stages: delivery = Order Received, Confirmed, Preparing, Ready, Out for Delivery, Delivered; pickup = the same without Out for Delivery, ending with
+  Picked up (plus Cancelled). The page also has "Need help?" buttons (the cafe's WhatsApp and phone). The page refreshes itself every 10 seconds.
 * After Delivered the page shows a thank-you, a 1-5 star rating and (if set in Admin > Content) a Google Maps review link.
 
 ## Product images

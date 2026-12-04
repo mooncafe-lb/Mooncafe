@@ -34,7 +34,7 @@ let WITH_STAFF = false;
 function ddlStatements(file) {
   const raw = fs.readFileSync(path.join(MIG, file), 'utf8');
   const sql = file === '001_init.sql' ? adaptBase(raw, WITH_STAFF) : raw;
-  return translate(sql).split(/;\s*\n/).map((s) => s.trim()).filter((s) => /^(CREATE|ALTER TABLE \w+ ADD COLUMN)/i.test(s))
+  return translate(sql).split(/;\s*\n/).map((s) => s.trim()).filter((s) => /^(CREATE (UNIQUE )?(INDEX|TABLE)|ALTER TABLE \w+ ADD COLUMN)/i.test(s))
     .flatMap((s) => {
       // SQLite cannot add a UNIQUE column with ALTER: add the column, then a unique index
       const m = s.match(/^ALTER TABLE (\w+) ADD COLUMN (\w+) (.*) UNIQUE$/i);
@@ -49,11 +49,16 @@ function prepareValue(v) {
   return v;
 }
 
-function createTestDb({ migrations = ['001_init.sql', '002_menu_structure.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql'] } = {}) {
+function createTestDb({ migrations = ['001_init.sql', '002_menu_structure.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql'] } = {}) {
   WITH_STAFF = migrations.includes('005_staff_and_order_tracking.sql');
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON');
   for (const file of migrations) for (const stmt of ddlStatements(file)) raw.exec(stmt);
+  // SQLite stand-in for the PostgreSQL trigger of migration 007 (same rule: a given daily number / date never changes)
+  if (migrations.includes('007_password_reset_and_order_time.sql')) {
+    raw.exec(`CREATE TRIGGER orders_keep_daily_number_trg BEFORE UPDATE ON orders FOR EACH ROW WHEN OLD.daily_number IS NOT NULL AND (NEW.daily_number IS NOT OLD.daily_number OR NEW.order_date IS NOT OLD.order_date)
+      BEGIN SELECT RAISE(ABORT, 'orders.daily_number and orders.order_date cannot be changed once set'); END`);
+  }
 
   let queue = Promise.resolve();
   function run(sql, params = []) {

@@ -38,7 +38,8 @@ class Element {
     return true;
   }
   click() { this.dispatchEvent({ type: 'click', bubbles: true }); }
-  focus() {} scrollIntoView() {}
+  focus() {}
+  scrollIntoView(opts) { (this.scrolled = this.scrolled || []).push(opts || {}); }
   getBoundingClientRect() { return { left: 10, top: 20, width: 100, height: 80, right: 110, bottom: 100 }; }
   animate() { const anim = {}; setTimeout(() => anim.onfinish && anim.onfinish(), 3); anim.cancel = () => {}; return anim; }
   contains(n) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
@@ -46,7 +47,7 @@ class Element {
 
 function walk(node, fn) { fn(node); (node.childNodes || []).forEach((c) => walk(c, fn)); }
 
-function installDom({ reducedMotion = true, fetchImpl, storage = {}, geo, path = '/' } = {}) {
+function installDom({ reducedMotion = true, fetchImpl, storage = {}, geo, path = '/', hash = '' } = {}) {
   const doc = {};
   doc.createElement = (t) => new Element(t, doc);
   doc.createTextNode = (t) => new TextNode(t);
@@ -62,9 +63,10 @@ function installDom({ reducedMotion = true, fetchImpl, storage = {}, geo, path =
 
   const mem = new Map(Object.entries(storage));
   const localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k), _mem: mem };
-  const location = { pathname: path, origin: 'https://moon.test', _href: 'https://moon.test/', get href() { return this._href; }, set href(v) { this._href = v; this.navigations.push(v); }, navigations: [] };
-  const win = { localStorage, location, matchMedia: () => ({ matches: reducedMotion }) };
-  Object.assign(globalThis, { document: doc, window: win, fetch: fetchImpl, setInterval: globalThis.setInterval });
+  const location = { pathname: path, hash, origin: 'https://moon.test', _href: 'https://moon.test/', get href() { return this._href; }, set href(v) { this._href = v; this.navigations.push(v); }, navigations: [] };
+  const winListeners = {};
+  const win = { localStorage, location, matchMedia: () => ({ matches: reducedMotion }), history: { replaceState: () => { location.hash = ''; } }, addEventListener: (t, fn) => { (winListeners[t] = winListeners[t] || []).push(fn); }, fire: (t) => (winListeners[t] || []).slice().forEach((fn) => fn({ type: t })) };
+  Object.assign(globalThis, { document: doc, window: win, fetch: fetchImpl, setInterval: globalThis.setInterval, requestAnimationFrame: (fn) => setTimeout(fn, 0) });
   Object.defineProperty(globalThis, 'navigator', { value: { geolocation: geo }, configurable: true, writable: true });
   globalThis.MC_NO_POLL = true;
   return { doc, root, localStorage, location, win };

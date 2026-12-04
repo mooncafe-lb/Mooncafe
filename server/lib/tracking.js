@@ -4,21 +4,25 @@
 const { httpError } = require('./util');
 const S = require('./validate');
 const dates = require('./dates');
+const { normalizePhone } = require('./whatsapp');
 const { STATUS_FLOWS } = require('./orders');
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const LABELS = {
-  whatsapp_prepared: { ar: 'طلب جديد', en: 'New Order' },
-  confirmed: { ar: 'تم قبول الطلب', en: 'Accepted' },
+  whatsapp_prepared: { ar: 'تم استلام الطلب', en: 'Order Received' },
+  confirmed: { ar: 'تم تأكيد الطلب', en: 'Confirmed' },
   preparing: { ar: 'قيد التحضير', en: 'Preparing' },
-  ready: { ar: 'جاهز للاستلام', en: 'Ready for Pickup' },
-  out_for_delivery: { ar: 'مع المندوب', en: 'Out for Delivery' },
-  completed: { ar: 'تم التسليم', en: 'Delivered' },
+  ready: { ar: 'الطلب جاهز', en: 'Ready' },
+  out_for_delivery: { ar: 'الطلب بالطريق', en: 'Out for Delivery' },
+  completed: { ar: 'تم التوصيل', en: 'Delivered' },
   cancelled: { ar: 'ملغي', en: 'Cancelled' },
 };
+// a pickup order never "arrives": it ends with "Picked up"
+const PICKED_UP = { ar: 'تم الاستلام', en: 'Picked up' };
+const labelFor = (status, fulfillment) => (status === 'completed' && fulfillment === 'pickup' ? PICKED_UP : LABELS[status]);
 const stampOut = (v) => { const s = dates.stamp(v); return s ? { iso: s.iso, date: s.date, time: { en: s.time_en, ar: s.time_ar } } : null; };
 // a status that does not belong to the order type (only possible with old data) is shown as the closest stage
-const NEAREST = { pickup: { out_for_delivery: 'ready' }, delivery: { ready: 'preparing' } };
+const NEAREST = { pickup: { out_for_delivery: 'ready' }, delivery: {} };
 
 async function findByToken(db, token) {
   if (typeof token !== 'string' || !TOKEN.test(token)) throw httpError(404, 'not_found');
@@ -44,7 +48,7 @@ async function getTracking(db, token, settings) {
   const effective = NEAREST[o.fulfillment][o.status] || o.status;
   const current = cancelled ? -1 : flow.indexOf(effective);
   const stages = flow.map((key, i) => ({
-    key, label: LABELS[key],
+    key, label: labelFor(key, o.fulfillment),
     state: cancelled ? (reachedAt[key] ? 'done' : 'pending')
       : (key === 'completed' && o.status === 'completed') || i < current ? 'done' : i === current ? 'current' : 'pending',
     at: reachedAt[key] ? stampOut(reachedAt[key]) : null,
@@ -53,8 +57,8 @@ async function getTracking(db, token, settings) {
   const delivered = o.status === 'completed';
   const placed = dates.stamp(o.created_at);
   return {
-    number: o.daily_number, date: placed.date, time: { en: placed.time_en, ar: placed.time_ar }, placed_at: placed.iso,
-    fulfillment: o.fulfillment, status: o.status, status_label: LABELS[o.status], cancelled, stages,
+    number: o.daily_number, date: placed.date, date_long: placed.date_long, time: { en: placed.time_en, ar: placed.time_ar }, placed_at: placed.iso,
+    fulfillment: o.fulfillment, status: o.status, status_label: labelFor(o.status, o.fulfillment), cancelled, stages,
     last_update: stampOut(lastStatusRow ? lastStatusRow.created_at : o.created_at),
     items: items.map((i) => ({
       name_ar: i.name_ar, name_en: i.name_en, size_ar: i.size_name_ar, size_en: i.size_name_en,
@@ -63,6 +67,8 @@ async function getTracking(db, token, settings) {
     })),
     subtotal_lbp: o.subtotal_lbp, delivery_fee_lbp: o.delivery_fee_lbp, total_lbp: o.total_lbp,
     store: { name_ar: settings.store.name_ar, name_en: settings.store.name_en },
+    // the cafe's own public contact details, for the "need help?" buttons
+    contact: { whatsapp_number: (normalizePhone(settings.whatsapp.number) || {}).digits || '', phone: settings.store.phone || '' },
     // the feedback request exists only after delivery
     feedback: delivered ? { rating: o.rating || null, can_rate: !o.rating, review_url: settings.feedback.review_url || '' } : null,
   };

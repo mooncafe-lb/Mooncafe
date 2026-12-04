@@ -20,7 +20,9 @@ function notReady() {
     h('section', { class: 'box' }, h('h2', null, t('not_ready')), h('p', null, t('not_ready_help'))));
 }
 
-function authScreen({ setup, tokenMissing }) {
+let sessionInfo = {};
+
+function authScreen({ setup, tokenMissing, notice }) {
   const email = fields.text(setup ? t('email') : t('login_id'), '', { dir: 'ltr' }); const pw = fields.text(t('password'), '', { dir: 'ltr' });
   const token = fields.text(t('setup_token'), '', { dir: 'ltr' }); const pw2 = fields.text(t('repeat_password'), '', { dir: 'ltr' });
   const fullName = fields.text(t('full_name'), '', { max: 80 });
@@ -42,8 +44,52 @@ function authScreen({ setup, tokenMissing }) {
   shell(h('div', { class: 'top' }, h('h1', null, t('title')), langButton(() => authScreen({ setup, tokenMissing }))),
     h('section', { class: 'box narrow' }, h('h2', null, setup ? t('setup') : t('login')),
       tokenMissing ? h('p', { class: 'err' }, t('setup_missing')) : null, setup ? h('p', { class: 'hint' }, t('setup_help')) : null,
-      setup ? token.el : null, setup ? fullName.el : null, email.el, pw.el, setup ? pw2.el : null, msg,
+      notice ? h('div', { class: 'notice info', role: 'status' }, notice) : null,
+      setup ? token.el : null, setup ? fullName.el : null, email.el, pw.el,
+      setup ? null : h('button', { class: 'link forgot', type: 'button', id: 'forgot-link', onClick: () => forgotScreen() }, t('forgot_password')),     // directly under the password field
+      setup ? pw2.el : null, msg,
       tokenMissing ? null : h('button', { class: 'btn wide', type: 'button', onClick: submit }, setup ? t('setup') : t('login'))));
+}
+
+// ---- forgotten password. No e-mail exists, so: recovery key (Render account holder) or a one-time link from an administrator.
+function forgotScreen() {
+  const login = fields.text(t('login_id'), '', { dir: 'ltr' }); const key = fields.text(t('recovery_key'), '', { dir: 'ltr' });
+  key.el.children[1].setAttribute('type', 'password'); key.el.children[1].setAttribute('autocomplete', 'off');
+  const msg = h('div', { class: 'err', role: 'alert' });
+  const configured = sessionInfo.recovery_configured && sessionInfo.reset_ready;
+  async function submit() {
+    msg.textContent = '';
+    try { const r = await call('/password/recover', { method: 'POST', body: { login: login.get(), recovery_key: key.get() } }); resetScreen(r.token); }
+    catch (e) { msg.textContent = errorText(e); }
+  }
+  shell(h('div', { class: 'top' }, h('h1', null, t('title')), langButton(forgotScreen)),
+    h('section', { class: 'box narrow' }, h('h2', null, t('forgot_title')),
+      !sessionInfo.reset_ready ? h('p', { class: 'err' }, t('reset_not_ready')) : null,
+      !sessionInfo.recovery_configured ? h('p', { class: 'err' }, t('recovery_not_configured')) : null,
+      h('p', { class: 'hint', id: 'recovery-help' }, t('recovery_help')),
+      configured ? [login.el, key.el, msg, h('button', { class: 'btn wide', type: 'button', onClick: submit }, t('continue'))] : null,
+      h('button', { class: 'link', type: 'button', onClick: () => authScreen({ setup: false }) }, t('back_to_login'))));
+}
+
+async function resetScreen(token) {
+  const pw = fields.text(t('new_password'), '', { dir: 'ltr' }); const pw2 = fields.text(t('repeat_password'), '', { dir: 'ltr' });
+  for (const f of [pw, pw2]) { f.el.children[1].setAttribute('type', 'password'); f.el.children[1].setAttribute('autocomplete', 'new-password'); }
+  const msg = h('div', { class: 'err', role: 'alert' });
+  shell(h('div', { class: 'top' }, h('h1', null, t('title')), langButton(() => resetScreen(token))), h('section', { class: 'box narrow' }, h('p', { class: 'hint' }, t('reset_checking'))));
+  try { await call('/password/check', { method: 'POST', body: { token } }); } catch (e) {
+    shell(h('div', { class: 'top' }, h('h1', null, t('title')), langButton(() => resetScreen(token))),
+      h('section', { class: 'box narrow' }, h('p', { class: 'err', id: 'reset-invalid' }, e.status === 0 ? errorText(e) : t('err_reset_invalid')), h('button', { class: 'link', type: 'button', onClick: () => authScreen({ setup: false }) }, t('back_to_login'))));
+    return;
+  }
+  async function submit() {
+    msg.textContent = '';
+    if (pw.get().length < 10) { msg.textContent = t('err_pw_short'); return; }
+    if (pw.get() !== pw2.get()) { msg.textContent = t('err_pw_match'); return; }
+    try { await call('/password/reset', { method: 'POST', body: { token, new_password: pw.get() } }); authScreen({ setup: false, notice: t('reset_done') }); }
+    catch (e) { msg.textContent = e.status === 404 ? t('err_reset_invalid') : errorText(e); }
+  }
+  shell(h('div', { class: 'top' }, h('h1', null, t('title')), langButton(() => resetScreen(token))),
+    h('section', { class: 'box narrow' }, h('h2', null, t('reset_title')), pw.el, pw2.el, msg, h('button', { class: 'btn wide', type: 'button', onClick: submit }, t('save'))));
 }
 
 function accountView() {
@@ -83,7 +129,11 @@ async function start() {
   applyLang();
   let session;
   try { session = await (await fetch('/api/admin/session', { credentials: 'same-origin' })).json(); } catch (_) { clear(root, h('p', { class: 'boot' }, t('err_network'))); return; }
+  sessionInfo = session;
   if (!session.ready) { notReady(); return; }
+  // a reset link looks like /admin/#/reset/<token>; the part after # never reaches the server, and it is removed from the address bar at once
+  const link = /^#\/reset\/([A-Za-z0-9_-]{20,100})$/.exec((window.location && window.location.hash) || '');
+  if (link) { if (window.history && window.history.replaceState) window.history.replaceState(null, '', window.location.pathname); await resetScreen(link[1]); return; }
   if (!session.admin) { authScreen({ setup: !!session.setup_available, tokenMissing: !!session.setup_token_missing }); return; }
   state.admin = session.admin;
   try { state.data = await call('/bootstrap'); } catch (e) { if (e instanceof CallError && e.status === 503) { notReady(); return; } authScreen({ setup: false }); return; }

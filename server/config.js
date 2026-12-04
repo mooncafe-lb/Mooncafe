@@ -29,5 +29,6 @@ module.exports = {
   dbSsl: !isLocalDb,
   sessionSecret: env.SESSION_SECRET || 'dev-only-secret-dev-only-secret-dev-only',
   setupToken: env.SETUP_TOKEN || '',
+  recoveryKey: env.ADMIN_RECOVERY_KEY || '',   // optional: a long secret (32+ characters) that lets the Render account holder recover a forgotten admin password
   publicBaseUrl: (env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''),   // optional, e.g. https://mooncafe.example.com ; default is the address the customer used
 };

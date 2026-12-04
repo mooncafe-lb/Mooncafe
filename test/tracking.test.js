@@ -117,12 +117,12 @@ test('numbers are not a count of rows: a failed order does not use a number and 
 test('WhatsApp message carries number, date, time and the private tracking link (Arabic and English)', async () => {
   const s = await shop();
   const ar = await s.place({ now: at('2026-11-04T11:45:00Z') });
-  for (const part of ['رقم الطلب: 1', 'التاريخ: 04/11/2026', 'الوقت: 01:45 م', `رابط تتبع الطلب: ${ar.order.tracking_url}`]) assert.ok(ar.message.includes(part), `${part}\n${ar.message}`);
+  for (const part of ['رقم الطلب: 1', 'التاريخ: 4 تشرين الثاني 2026', 'الوقت: 01:45 م', `رابط تتبع الطلب: ${ar.order.tracking_url}`]) assert.ok(ar.message.includes(part), `${part}\n${ar.message}`);
   assert.match(ar.order.tracking_url, /^https:\/\/moon\.test\/track\/[A-Za-z0-9_-]{43}$/);
   assert.ok(!/MC-/.test(ar.message));                                                                         // numeric only, no letters or prefix
   assert.ok(ar.whatsapp_url.includes(encodeURIComponent(ar.order.tracking_url)));
   const en = await s.place({ now: at('2026-11-04T11:46:00Z'), lang: 'en' });
-  for (const part of ['Order: 2', 'Date: 04/11/2026', 'Time: 01:46 PM', `Track your order: ${en.order.tracking_url}`]) assert.ok(en.message.includes(part), `${part}\n${en.message}`);
+  for (const part of ['Order: 2', 'Date: 4 November 2026', 'Time: 01:46 PM', `Track your order: ${en.order.tracking_url}`]) assert.ok(en.message.includes(part), `${part}\n${en.message}`);
   const custom = buildOrderMessage({ order: { number: 5, date: '04/11/2026', time_ar: '01:45 م', time_en: '01:45 PM', tracking_url: 'https://x.test/track/abc', customer_name: 'S', phone: '+961', fulfillment: 'pickup', subtotal_lbp: 1, delivery_fee_lbp: 0, total_lbp: 1 }, items: [], lang: 'en', template: 'Hi {name}, order {number}' });
   assert.ok(custom.includes('Hi S, order 5') && custom.includes('Track your order: https://x.test/track/abc'));   // a custom template still gets the link
 });
@@ -148,8 +148,10 @@ test('tracking API: shows the order, never the customer\'s private data or inter
   assert.deepEqual([t.number, t.date, t.time.en, t.fulfillment, t.status, t.total_lbp], [1, '04/11/2026', '01:45 PM', 'delivery', 'whatsapp_prepared', 650000]);
   assert.deepEqual(t.items.map((i) => [i.name_en, i.quantity]), [['Mango', 2]]);
   const raw = JSON.stringify(res.body);
-  for (const secret of ['Sara Haddad', '71123456', '+9617', 'Sibline', 'Wadi El Zayneh', 'private note', 'MC-', 'public_code', 'tracking_token', 'assigned', 'owner@moon.cafe', 'phone', 'address', 'customer_name', '"id"']) assert.ok(!raw.includes(secret), `leaked: ${secret}`);
-  assert.deepEqual(Object.keys(t).sort(), ['cancelled', 'date', 'delivery_fee_lbp', 'feedback', 'fulfillment', 'items', 'last_update', 'number', 'placed_at', 'status', 'status_label', 'stages', 'store', 'subtotal_lbp', 'time', 'total_lbp'].sort());
+  for (const secret of ['Sara Haddad', '71123456', '+9617', 'Sibline', 'Wadi El Zayneh', 'private note', 'MC-', 'public_code', 'tracking_token', 'assigned', 'owner@moon.cafe', 'customer_phone', 'address', 'customer_name', '"id"']) assert.ok(!raw.includes(secret), `leaked: ${secret}`);
+  assert.deepEqual(t.date_long, { en: '4 November 2026', ar: '4 تشرين الثاني 2026' });
+  assert.deepEqual(Object.keys(t.contact).sort(), ['phone', 'whatsapp_number']);                       // only the cafe's own public contact details
+  assert.deepEqual(Object.keys(t).sort(), ['cancelled', 'contact', 'date', 'date_long', 'delivery_fee_lbp', 'feedback', 'fulfillment', 'items', 'last_update', 'number', 'placed_at', 'status', 'status_label', 'stages', 'store', 'subtotal_lbp', 'time', 'total_lbp'].sort());
   assert.equal(res.headers['Cache-Control'], 'no-store'); assert.match(res.headers['X-Robots-Tag'], /noindex/);
 });
 
@@ -199,20 +201,22 @@ test('delivery order: the page follows every change made from the dashboard, wit
   const s = await shop();
   const r = await s.place({ fulfillment: 'delivery', now: new Date() }); const token = await s.tokenOf(r.internal_id);
   let t = (await s.track(token)).body;
-  assert.equal(stateOf(t), 'whatsapp_prepared:current confirmed:pending preparing:pending out_for_delivery:pending completed:pending');
-  assert.deepEqual(t.stages.map((x) => x.label.en), ['New Order', 'Accepted', 'Preparing', 'Out for Delivery', 'Delivered']);
-  assert.deepEqual(t.stages.map((x) => x.label.ar), ['طلب جديد', 'تم قبول الطلب', 'قيد التحضير', 'مع المندوب', 'تم التسليم']);
+  assert.equal(stateOf(t), 'whatsapp_prepared:current confirmed:pending preparing:pending ready:pending out_for_delivery:pending completed:pending');
+  assert.deepEqual(t.stages.map((x) => x.label.en), ['Order Received', 'Confirmed', 'Preparing', 'Ready', 'Out for Delivery', 'Delivered']);
+  assert.deepEqual(t.stages.map((x) => x.label.ar), ['تم استلام الطلب', 'تم تأكيد الطلب', 'قيد التحضير', 'الطلب جاهز', 'الطلب بالطريق', 'تم التوصيل']);
   await setStatus(s, r.internal_id, 'confirmed'); t = (await s.track(token)).body;
-  assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:current preparing:pending out_for_delivery:pending completed:pending');
-  assert.ok(t.stages[0].at && t.stages[1].at && !t.stages[2].at); assert.equal(t.status_label.ar, 'تم قبول الطلب');
-  await setStatus(s, r.internal_id, 'preparing'); await setStatus(s, r.internal_id, 'out_for_delivery'); t = (await s.track(token)).body;
-  assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:done preparing:done out_for_delivery:current completed:pending');
-  assert.equal(t.status_label.ar, 'مع المندوب');
+  assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:current preparing:pending ready:pending out_for_delivery:pending completed:pending');
+  assert.ok(t.stages[0].at && t.stages[1].at && !t.stages[2].at); assert.equal(t.status_label.ar, 'تم تأكيد الطلب');
+  await setStatus(s, r.internal_id, 'preparing'); await setStatus(s, r.internal_id, 'ready');
+  assert.equal(stateOf((await s.track(token)).body), 'whatsapp_prepared:done confirmed:done preparing:done ready:current out_for_delivery:pending completed:pending');
+  await setStatus(s, r.internal_id, 'out_for_delivery'); t = (await s.track(token)).body;
+  assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:done preparing:done ready:done out_for_delivery:current completed:pending');
+  assert.equal(t.status_label.ar, 'الطلب بالطريق');
   await setStatus(s, r.internal_id, 'completed'); t = (await s.track(token)).body;
-  assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:done preparing:done out_for_delivery:done completed:done');
-  assert.ok(t.last_update.iso >= t.stages[3].at.iso);
+  assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:done preparing:done ready:done out_for_delivery:done completed:done'); assert.equal(t.status_label.ar, 'تم التوصيل');
+  assert.ok(t.last_update.iso >= t.stages[4].at.iso);
   const history = (await s.db.query("SELECT status, created_at FROM order_status_history WHERE order_id = $1 AND event = 'status' ORDER BY id", [r.internal_id])).rows;
-  assert.deepEqual(history.map((h) => h.status), ['whatsapp_prepared', 'confirmed', 'preparing', 'out_for_delivery', 'completed']);
+  assert.deepEqual(history.map((h) => h.status), ['whatsapp_prepared', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'completed']);
   assert.ok(history.every((h) => h.created_at));
 });
 
@@ -220,16 +224,19 @@ test('pickup order uses the pickup stages; cancelled and skipped stages are show
   const s = await shop();
   const p = await s.place({ fulfillment: 'pickup' }); const token = await s.tokenOf(p.internal_id);
   let t = (await s.track(token)).body;
-  assert.deepEqual(t.stages.map((x) => x.label.en), ['New Order', 'Accepted', 'Preparing', 'Ready for Pickup', 'Delivered']);
+  assert.deepEqual(t.stages.map((x) => x.label.en), ['Order Received', 'Confirmed', 'Preparing', 'Ready', 'Picked up']);       // no Out for Delivery for pickup
+  assert.ok(!t.stages.some((x) => x.key === 'out_for_delivery'));
   await setStatus(s, p.internal_id, 'confirmed'); await setStatus(s, p.internal_id, 'preparing'); await setStatus(s, p.internal_id, 'ready'); t = (await s.track(token)).body;
-  assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:done preparing:done ready:current completed:pending'); assert.equal(t.status_label.ar, 'جاهز للاستلام');
+  assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:done preparing:done ready:current completed:pending'); assert.equal(t.status_label.ar, 'الطلب جاهز');
   assert.equal((await s.admin('PUT', `/orders/${p.internal_id}/status`, { status: 'out_for_delivery' })).statusCode, 400);   // not a pickup stage
   const d = await s.place({ fulfillment: 'delivery' }); const dt = await s.tokenOf(d.internal_id);
   await setStatus(s, d.internal_id, 'confirmed'); await setStatus(s, d.internal_id, 'out_for_delivery');                    // preparing skipped
-  t = (await s.track(dt)).body; assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:done preparing:done out_for_delivery:current completed:pending'); assert.equal(t.stages[2].at, null);
+  t = (await s.track(dt)).body; assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:done preparing:done ready:done out_for_delivery:current completed:pending'); assert.equal(t.stages[2].at, null); assert.equal(t.stages[3].at, null);
   const c = await s.place({ fulfillment: 'pickup' }); const ct = await s.tokenOf(c.internal_id);
   await setStatus(s, c.internal_id, 'confirmed'); await setStatus(s, c.internal_id, 'cancelled'); t = (await s.track(ct)).body;
   assert.equal(t.cancelled, true); assert.deepEqual(t.status_label, { ar: 'ملغي', en: 'Cancelled' }); assert.equal(stateOf(t), 'whatsapp_prepared:done confirmed:done preparing:pending ready:pending completed:pending');
+  await setStatus(s, p.internal_id, 'completed'); t = (await s.track(token)).body;
+  assert.deepEqual(t.status_label, { ar: 'تم الاستلام', en: 'Picked up' });                                                 // pickup ends with Picked up, not Delivered
 });
 
 // ------------------------------------------------------------------------ feedback after delivery
@@ -289,4 +296,12 @@ test('settings: the review link must be https', async () => {
   const s = await shop();
   assert.equal((await s.admin('PUT', '/settings/feedback', { review_url: 'javascript:alert(1)' })).statusCode, 400);
   assert.equal((await s.admin('PUT', '/settings/feedback', { review_url: '' })).statusCode, 200);
+});
+
+test('the customer-facing stamp reads like the example: Order #12, 21 November 2026, 07:35 AM (Arabic with Lebanese month names)', () => {
+  const st = dates.stamp('2026-11-21T05:35:00Z');
+  assert.deepEqual([st.date_long.en, st.time_en, st.time_ar, st.date], ['21 November 2026', '07:35 AM', '07:35 ص', '21/11/2026']);
+  const months = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
+  months.forEach((m, i) => assert.equal(dates.stamp(`2026-${String(i + 1).padStart(2, '0')}-15T12:00:00Z`).date_long.ar, `15 ${m} 2026`));
+  assert.equal(dates.stamp('2026-03-05T12:00:00Z').date_long.en, '5 March 2026');                    // no leading zero on the day
 });

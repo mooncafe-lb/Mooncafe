@@ -37,6 +37,18 @@ function stageList(d) {
       s.at ? h('div', { class: 'stage-time' }, when(s.at)) : (s.state === 'pending' ? h('div', { class: 'stage-time' }, t('trk_waiting')) : null)))));
 }
 
+// "need help?": the cafe's own WhatsApp and phone (no customer data goes in the link except the order number and date)
+function help(d) {
+  const c = d.contact || {};
+  if (!c.whatsapp_number && !c.phone) return null;
+  const text = `${t('order_word')} #${d.number} - ${d.date_long[i18n.lang]} ${d.time[i18n.lang]}`;
+  const digits = (c.phone || '').replace(/\D/g, '');
+  return h('section', { class: 'card-t help', id: 'help' }, h('b', null, t('trk_help')),
+    h('div', { class: 'chips', style: { justifyContent: 'center', marginTop: '10px' } },
+      c.whatsapp_number ? h('a', { class: 'btn small', id: 'help-whatsapp', href: `https://wa.me/${c.whatsapp_number}?text=${encodeURIComponent(text)}`, target: '_blank', rel: 'noopener noreferrer' }, t('trk_whatsapp')) : null,
+      digits ? h('a', { class: 'btn small ghost', id: 'help-call', href: `tel:+${digits.length === 8 ? `961${digits}` : digits}` }, t('trk_call')) : null));
+}
+
 function feedback(d) {
   const f = d.feedback;
   if (!f) return null;                                                   // not delivered yet: no review request at all
@@ -62,7 +74,7 @@ function render() {
         : [
           h('section', { class: 'card-t trk-head' },
             h('div', { class: 'trk-word' }, t('order_word')), h('div', { class: 'trk-number', id: 'order-number' }, d.number ? `#${d.number}` : ''),
-            h('div', { class: 'trk-stamp' }, h('span', null, `${t('order_date')}: `, h('b', { id: 'order-date' }, d.date)), h('span', null, `${t('order_time')}: `, h('b', { id: 'order-time' }, d.time[i18n.lang]))),
+            h('div', { class: 'trk-stamp' }, h('span', null, `${t('order_date')}: `, h('b', { id: 'order-date' }, d.date_long[i18n.lang])), h('span', null, `${t('order_time')}: `, h('b', { id: 'order-time' }, d.time[i18n.lang]))),
             h('div', { class: `trk-chip${d.cancelled ? ' bad' : ''}`, id: 'order-status' }, d.status_label[i18n.lang])),
           h('section', { class: 'card-t' }, d.cancelled ? h('p', { class: 'err' }, t('trk_cancelled')) : null, stageList(d),
             h('div', { class: 't-note', style: { marginTop: '14px' } }, `${t('trk_last_update')}: `, h('b', { id: 'last-update', dir: 'ltr' }, when(d.last_update)))),
@@ -74,6 +86,7 @@ function render() {
             h('div', { class: 't-row' }, h('span', null, t('trk_type')), h('b', { id: 'order-type' }, d.fulfillment === 'delivery' ? t('delivery') : t('pickup'))),
             d.fulfillment === 'delivery' ? h('div', { class: 't-row' }, h('span', null, t('delivery_fee')), h('span', null, i18n.money(d.delivery_fee_lbp))) : null,
             h('div', { class: 't-row t-total' }, h('span', null, t('total')), h('span', { id: 'order-total' }, i18n.money(d.total_lbp)))),
+          help(d),
           h('p', { class: 't-note' }, state.offline ? t('trk_error') : t('trk_auto')),
         ]));
 }
