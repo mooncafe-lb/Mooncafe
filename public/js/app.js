@@ -269,7 +269,7 @@ function selectCategory(id) {
 }
 // the section that is "being read": the last one whose top has passed just under the sticky tabs
 function visibleCategory() {
-  const sections = Array.from(sectionsEl.children).filter((s) => s.dataset && s.dataset.cat);     // children is an HTMLCollection: no filter() of its own
+  const sections = sectionsEl.children.filter((s) => s.dataset && s.dataset.cat);
   if (!sections.length) return null;
   const line = tabsEl.getBoundingClientRect().bottom + 24;
   let current = sections[0];
