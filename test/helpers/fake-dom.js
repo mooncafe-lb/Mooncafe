@@ -20,7 +20,13 @@ class Element {
   get className() { return [...this._classes].join(' '); }
   set className(v) { this._classes = new Set(String(v).split(/\s+/).filter(Boolean)); }
   get id() { return this.attrs.get('id') || ''; }
-  get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
+  // like a real browser's HTMLCollection: indexable, iterable, with length and item() but WITHOUT filter/map/forEach/find...
+  get children() {
+    const list = this.childNodes.filter((n) => n.nodeType === 1);
+    const collection = { length: list.length, item: (i) => list[i] || null, [Symbol.iterator]: () => list[Symbol.iterator]() };
+    list.forEach((n, i) => { collection[i] = n; });
+    return collection;
+  }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }
   set textContent(v) { this.replaceChildren(); if (v) this.appendChild(new TextNode(v)); }
   setAttribute(k, v) { this.attrs.set(k, String(v)); if (k === 'class') this.className = v; }

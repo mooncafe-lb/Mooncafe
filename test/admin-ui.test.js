@@ -298,7 +298,7 @@ test('Manager sees the staff dashboard and orders; cannot add managers, change s
   assert.ok(card.textContent.includes('طلبات حالية: 1') && card.textContent.includes('طلبات تابعها: 1') && card.textContent.includes('قيد التحضير'));
   btn(card, 'التفاصيل').click(); await until(() => sheetEl(dom));
   assert.ok(sheetEl(dom).textContent.includes('الطلبات السابقة') && sheetEl(dom).textContent.includes(o1.code) && sheetEl(dom).textContent.includes('آخر الإجراءات'));
-  dom.doc.body.children.filter((c) => c.classList.contains('backdrop')).forEach((b) => b.remove());
+  Array.from(dom.doc.body.children).filter((c) => c.classList.contains('backdrop')).forEach((b) => b.remove());
   btn(root, '+ مستخدم جديد').click();
   assert.equal(inputOf(sheetEl(dom), 'الدور').children.length, 1);        // a manager can only create staff
   assert.ok(root.textContent.includes('Mona Manager'));
@@ -425,7 +425,7 @@ test('the login page has a "Forgot password?" link right under the password fiel
   const link = byId(root, 'forgot-link');
   assert.ok(link && link.textContent === 'نسيت كلمة المرور؟');
   const pwField = all(root, (n) => n.classList.contains('field') && n.children[0] && n.children[0].textContent === 'كلمة المرور')[0];
-  const siblings = pwField.parentNode.children; assert.equal(siblings[siblings.indexOf(pwField) + 1], link);        // the very next element after the password field
+  const siblings = Array.from(pwField.parentNode.children); assert.equal(siblings[siblings.indexOf(pwField) + 1], link);        // the very next element after the password field
 });
 
 test('forgot password with the recovery key: key -> new password -> sign in; wrong details get one generic message', async () => {

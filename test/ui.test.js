@@ -38,7 +38,7 @@ const cardOf = (root, name) => byClass(root, 'card').find((c) => byClass(c, 'car
 const button = (el, text) => withText(el, text, 'button')[0];
 const sheetEl = (dom) => byClass(dom.doc.body, 'sheet')[0];
 const addBtn = (sheet) => byClass(sheet, 'btn').find((b) => b.textContent.includes('أضف إلى الصينية'));
-const cups = (app) => app.tray.slots.children.filter((c) => c.classList.contains('cup') && !c.classList.contains('ghost'));
+const cups = (app) => Array.from(app.tray.slots.children).filter((c) => c.classList.contains('cup') && !c.classList.contains('ghost'));
 
 test('the home page is a real site: logo, hero, five categories, 34 drinks, open status', async () => {
   const { dom, root } = await boot();
@@ -232,7 +232,7 @@ test('admin-chosen brand colour, fonts, text overrides and promotions reach the 
   const { dom, root } = await boot({ db });
   assert.equal(dom.doc.documentElement.style['--primary'], '#FFD000');
   assert.equal(dom.doc.documentElement.style['--font-ar'], "'Tajawal'");
-  assert.ok(dom.doc.head.children.some((l) => (l.getAttribute('href') || '').includes('family=Tajawal')));
+  assert.ok(Array.from(dom.doc.head.children).some((l) => (l.getAttribute('href') || '').includes('family=Tajawal')));
   assert.equal(byTag(root, 'h1')[0].textContent, 'أهلاً بكم');
   assert.ok(button(root, 'اطلب هلق')); assert.ok(root.textContent.includes('خصم اليوم'));
   assert.equal(byClass(root, 'promo').length, 1); assert.ok(root.textContent.includes('عرض الصباح') && !root.textContent.includes('مخفي'));
@@ -321,7 +321,7 @@ test('phone bottom bar: Checkout sits ABOVE WhatsApp, both inside the screen; th
   const { root, app } = await boot();
   byClass(cardOf(root, 'Mango'), 'add')[0].click(); await flush();
   const bar = byClass(root, 'bar')[0];
-  assert.deepEqual(bar.children.map((c) => c.className.split(' ')[0]), ['bar-cart', 'bar-total', 'btn', 'wa']);        // order in the page: cart, total, Checkout, WhatsApp
+  assert.deepEqual(Array.from(bar.children).map((c) => c.className.split(' ')[0]), ['bar-cart', 'bar-total', 'btn', 'wa']);        // order in the page: cart, total, Checkout, WhatsApp
   const checkout = bar.children[2]; const wa = bar.children[3];
   assert.equal(checkout.textContent, 'إتمام الطلب'); assert.equal(checkout.disabled, false);
   assert.equal(wa.getAttribute('href'), 'https://wa.me/96178964984'); assert.ok(wa.textContent.includes('WhatsApp'));
@@ -418,4 +418,14 @@ test('tab highlight also works while searching, in English, and keeps the icon c
 test('tab transitions are smooth and the existing design is kept', () => {
   assert.match(CSS, /\.tab \{[^}]*transition: color \.2s ease/); assert.match(CSS, /\.tab img \{[^}]*transition: background \.2s ease/);
   assert.match(CSS, /\.tab\.active img \{ background: var\(--primary\)/);
+});
+
+test('browser code never calls array methods directly on .children (it is an HTMLCollection in a real browser)', () => {
+  const root = path.join(__dirname, '..', 'public');
+  const files = ['js', 'admin'].flatMap((d) => fs.readdirSync(path.join(root, d)).filter((f) => f.endsWith('.js')).map((f) => path.join(root, d, f)));
+  const bad = [];
+  for (const f of files) fs.readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+    if (/\.children\.(filter|map|forEach|find|some|every|reduce|slice|indexOf|flatMap|includes)\b/.test(line)) bad.push(`${path.basename(f)}:${i + 1}`);
+  });
+  assert.deepEqual(bad, []);
 });
