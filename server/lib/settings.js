@@ -38,6 +38,8 @@ const DEFAULTS = {
   },
   promotions: { items: [] },
   feedback: { review_url: '' },
+  // Loyalty program. Off until a Super Admin turns it on. points = floor(items total / per_lbp) * earn_points
+  loyalty: { enabled: false, earn_points: 1, per_lbp: 100000, require_verified_phone: true, rewards: [] },
 };
 
 const T = (max = 300, opts = {}) => S.str({ max, def: '', ...opts });
@@ -88,6 +90,16 @@ const SHAPES = {
     overrides: S.map(/^[a-z0-9_.]{1,60}$/, S.obj({ ar: T(300), en: T(300) })),
   }),
   feedback: S.obj({ review_url: S.str({ max: 500, def: '', pattern: /^https:\/\/\S+$/ }) }),
+  loyalty: S.obj({
+    enabled: S.bool({ def: false }),
+    earn_points: S.int({ min: 1, max: 1000, def: 1 }),
+    per_lbp: S.int({ min: 1000, max: 1000000000, def: 100000 }),
+    require_verified_phone: S.bool({ def: true }),
+    rewards: S.arr(S.obj({
+      id: S.str({ min: 1, max: 40, pattern: /^[A-Za-z0-9_-]+$/ }), name_ar: S.str({ min: 1, max: 100 }), name_en: S.str({ min: 1, max: 100 }),
+      points_cost: S.int({ min: 1, max: 1000000 }), active: S.bool({ def: true }),
+    }), { max: 20, def: [] }),
+  }),
   promotions: S.obj({
     items: S.arr(S.obj({
       id: T(40), title_ar: T(100), title_en: T(100), text_ar: T(300), text_en: T(300), active: S.bool({ def: true }),

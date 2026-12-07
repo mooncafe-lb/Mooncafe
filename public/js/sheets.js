@@ -176,6 +176,8 @@ export function createSheets(ctx) {
       ctx.saveCustomer({ name: form.name.trim(), phone: form.phone.trim(), address: form.address.trim() });
       cart.clear();
       form.done = res; form.busy = false; form.requestId = uuid();
+      // the secret key of this order lets the customer open "My points" later (it never leaves this phone except to our own server)
+      try { const k = /\/track\/([A-Za-z0-9_-]{43})/.exec((res.order && res.order.tracking_url) || ''); if (k) localStorage.setItem('mc_order_token', k[1]); } catch (_) { /* storage may be blocked */ }
       sheet.render();
       if (res.whatsapp_url) window.location.href = res.whatsapp_url;
     } catch (err) {
@@ -208,6 +210,7 @@ export function createSheets(ctx) {
         h('a', { class: 'track-link', href: o.tracking_url, target: '_blank', rel: 'noopener', dir: 'ltr' }, o.tracking_url),
         h('div', { class: 'chips', style: { justifyContent: 'center' } },
           h('a', { class: 'btn small', href: o.tracking_url, target: '_blank', rel: 'noopener' }, t('track_order')),
+          h('a', { class: 'btn small ghost', href: '/loyalty' }, `★ ${t('my_points')}`),
           h('button', { class: 'btn small ghost', type: 'button', onClick: (e) => copy(e.currentTarget || e.target) }, t('copy_link')))) : null);
   }
 

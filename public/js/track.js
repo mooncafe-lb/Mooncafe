@@ -45,6 +45,7 @@ function help(d) {
   const digits = (c.phone || '').replace(/\D/g, '');
   return h('section', { class: 'card-t help', id: 'help' }, h('b', null, t('trk_help')),
     h('div', { class: 'chips', style: { justifyContent: 'center', marginTop: '10px' } },
+      h('a', { class: 'btn small ghost', id: 'help-points', href: '/loyalty' }, `★ ${t('my_points')}`),
       c.whatsapp_number ? h('a', { class: 'btn small', id: 'help-whatsapp', href: `https://wa.me/${c.whatsapp_number}?text=${encodeURIComponent(text)}`, target: '_blank', rel: 'noopener noreferrer' }, t('trk_whatsapp')) : null,
       digits ? h('a', { class: 'btn small ghost', id: 'help-call', href: `tel:+${digits.length === 8 ? `961${digits}` : digits}` }, t('trk_call')) : null));
 }
@@ -95,6 +96,7 @@ export async function refresh() {
   try {
     state.data = await api(`/api/track/${encodeURIComponent(token)}`);
     state.notFound = false; state.offline = false;
+    try { storage.setItem('mc_order_token', token); } catch (_) { /* storage may be blocked */ }
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) state.notFound = true; else state.offline = true;
   }

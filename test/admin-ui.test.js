@@ -72,12 +72,12 @@ async function setupAndLogin(ctx) {
 test('first run: setup screen creates the admin and opens the dashboard; wrong login is refused', async () => {
   const ctx = await boot(); const { root } = ctx;
   await setupAndLogin(ctx);
-  assert.deepEqual(byClass(root, 'tab').map((t) => t.dataset.tab), ['orders', 'staff', 'menu', 'store', 'brand', 'content', 'whatsapp', 'texts', 'account']);
+  assert.deepEqual(byClass(root, 'tab').map((t) => t.dataset.tab), ['orders', 'staff', 'loyalty', 'menu', 'store', 'brand', 'content', 'whatsapp', 'texts', 'account']);
   assert.ok(root.textContent.includes('الطلبات'));
   btn(root, 'خروج').click(); await until(() => root.textContent.includes('تسجيل الدخول'));
   const inputs = byTag(root, 'input'); type(inputs[0], 'owner@moon.cafe'); type(inputs[1], 'wrong password');
   btn(root, 'تسجيل الدخول').click(); await until(() => root.textContent.includes('البريد أو كلمة المرور غير صحيحة'));
-  type(byTag(root, 'input')[1], PW); btn(root, 'تسجيل الدخول').click(); await until(() => byClass(root, 'tab').length === 9);
+  type(byTag(root, 'input')[1], PW); btn(root, 'تسجيل الدخول').click(); await until(() => byClass(root, 'tab').length === 10);
 });
 
 test('weak or mismatched setup passwords are stopped before reaching the server; missing SETUP_TOKEN is explained', async () => {
@@ -217,7 +217,7 @@ test('orders tab: list, details, status change; account tab: password change', a
   btn(root, 'حفظ').click(); await until(() => byTag(root, 'input')[0].value === '');          // the form clears itself once the server accepted the change
   btn(root, 'خروج').click(); await until(() => root.textContent.includes('تسجيل الدخول'));
   const i = byTag(root, 'input'); type(i[0], 'owner@moon.cafe'); type(i[1], PW); btn(root, 'تسجيل الدخول').click(); await until(() => root.textContent.includes('البريد أو كلمة المرور غير صحيحة'));
-  type(byTag(root, 'input')[1], 'a brand new password'); btn(root, 'تسجيل الدخول').click(); await until(() => byClass(root, 'tab').length === 9);
+  type(byTag(root, 'input')[1], 'a brand new password'); btn(root, 'تسجيل الدخول').click(); await until(() => byClass(root, 'tab').length === 10);
 });
 
 test('the dashboard switches to English and left-to-right', async () => {
@@ -291,7 +291,7 @@ test('Manager sees the staff dashboard and orders; cannot add managers, change s
   const o1 = await placeOrder(db); await placeOrder(db);
   await orders.claimOrder(db, o1.id, ahmad); await orders.updateOrderStatus(db, o1.id, 'preparing', '', ahmad);
   await signIn(root, 'mona');
-  assert.deepEqual(byClass(root, 'tab').map((t) => t.dataset.tab), ['orders', 'staff', 'account']);
+  assert.deepEqual(byClass(root, 'tab').map((t) => t.dataset.tab), ['orders', 'staff', 'loyalty', 'account']);
   tab(root, 'staff').click(); await until(() => byClass(root, 'staff-card').length > 0);
   assert.ok(root.textContent.includes('طلبات بانتظار الاستلام: 1'));
   const card = byClass(root, 'staff-card').find((c) => c.textContent.includes('Ahmad Khalil'));
@@ -447,7 +447,7 @@ test('forgot password with the recovery key: key -> new password -> sign in; wro
   fillLogin(root, 'owner@moon.cafe', 'correct horse battery'); btn(root, 'تسجيل الدخول').click();
   await until(() => root.textContent.includes('البريد أو كلمة المرور غير صحيحة'));                                // the old password is dead
   fillLogin(root, 'owner@moon.cafe', 'a completely new password'); btn(root, 'تسجيل الدخول').click();
-  await until(() => byClass(root, 'tab').length === 9);
+  await until(() => byClass(root, 'tab').length === 10);
 });
 
 test('without ADMIN_RECOVERY_KEY the forgot page explains what to do and offers no form', async () => {
@@ -491,4 +491,82 @@ test('an invalid reset link only shows an error', async () => {
   const ctx = await boot({ hash: `#/reset/${'A'.repeat(43)}` });
   await until(() => byId(ctx.root, 'reset-invalid'));
   assert.equal(byTag(ctx.root, 'input').length, 0);
+});
+
+// ------------------------------------------------------------------------- loyalty tab
+const loyaltyRow = async (db) => { const v = (await db.query("SELECT value FROM settings WHERE key = 'loyalty'")).rows[0].value; return typeof v === 'string' ? JSON.parse(v) : v; };
+
+test('Loyalty tab: the Super Admin sets the rules and rewards; search by phone; manual add/deduct needs a reason; confirm the number; hand over a reward', async () => {
+  const ctx = await boot(); const { root, dom, db } = ctx;
+  await setupAndLogin(ctx);
+  tab(root, 'loyalty').click(); await until(() => byId(root, 'loy-settings'));
+  assert.equal(byId(root, 'loy-not-ready'), undefined);
+  // --- the rules
+  const box = byId(root, 'loy-settings');
+  const checks = all(box, (n) => n.tagName === 'INPUT' && n.getAttribute('type') === 'checkbox'); checks[0].checked = true;
+  type(inputOf(box, 'لكل مبلغ (ل.ل.) من المنتجات'), '100000'); type(inputOf(box, 'عدد النقاط'), '1');
+  all(box, (n) => n.dataset && n.dataset.act === 'add-reward')[0].click();
+  const row = byClass(box, 'reward-row')[0]; const inputs = byTag(row, 'input');
+  type(inputs[0], 'قهوة مجانية'); type(inputs[1], 'Free coffee'); type(inputs[2], '5');
+  all(box, (n) => n.dataset && n.dataset.act === 'save-loyalty')[0].click();
+  await flush(80);
+  const saved = await loyaltyRow(db);
+  assert.deepEqual([saved.enabled, saved.earn_points, saved.per_lbp, saved.require_verified_phone], [true, 1, 100000, true]);
+  assert.deepEqual(saved.rewards.map((r) => [r.name_en, r.points_cost, r.active]), [['Free coffee', 5, true]]);
+  // --- a customer completes an order: 3 points arrive by themselves
+  const o = await placeOrder(db); const boss = await bossOf(db);
+  await orders.updateOrderStatus(db, o.id, 'completed', '', boss, { loyalty: true });
+  // --- find the customer by phone
+  tab(root, 'orders').click(); tab(root, 'loyalty').click(); await until(() => byId(root, 'loy-lookup'));
+  type(byId(root, 'loy-search'), '71 123 456'); byId(root, 'loy-search-go').click();
+  await until(() => byClass(root, 'list-row').some((r) => r.dataset && r.dataset.account));
+  byClass(root, 'list-row').find((r) => r.dataset && r.dataset.account).click();
+  await until(() => sheetEl(dom)); assert.equal(byId(sheetEl(dom), 'acc-balance').textContent, '3');
+  assert.ok(byId(sheetEl(dom), 'acc-verified').textContent.includes('غير مؤكد'));
+  // --- manual changes: a reason is required, the balance can never go negative
+  const act = (name) => all(sheetEl(dom), (n) => n.dataset && n.dataset.act === name)[0];
+  const form = () => byId(sheetEl(dom), 'acc-adjust');
+  type(inputOf(form(), 'عدد النقاط'), '5'); act('add').click(); await flush(60);
+  assert.ok(sheetEl(dom).textContent.includes('اكتب سبباً واضحاً'));                                               // no reason: nothing happens
+  assert.equal((await db.query('SELECT points_balance FROM loyalty_accounts')).rows[0].points_balance, 3);
+  type(inputOf(form(), 'السبب (إجباري)'), 'هدية عيد ميلاد'); act('add').click();
+  await until(() => sheetEl(dom) && byId(sheetEl(dom), 'acc-balance') && byId(sheetEl(dom), 'acc-balance').textContent === '8');
+  assert.ok(byId(sheetEl(dom), 'acc-history').textContent.includes('هدية عيد ميلاد') && byId(sheetEl(dom), 'acc-history').textContent.includes('+5'));
+  type(inputOf(form(), 'عدد النقاط'), '50'); type(inputOf(form(), 'السبب (إجباري)'), 'خصم كبير'); act('deduct').click();
+  await until(() => sheetEl(dom).textContent.includes('الرصيد لا يكفي'));
+  assert.equal((await db.query('SELECT points_balance FROM loyalty_accounts')).rows[0].points_balance, 8);
+  const tx = (await db.query("SELECT type, points, reason, actor_name FROM loyalty_transactions WHERE type = 'adjust'")).rows;
+  assert.equal(tx.length, 1); assert.deepEqual([tx[0].points, tx[0].reason], [5, 'هدية عيد ميلاد']); assert.ok(tx[0].actor_name);        // who did it is recorded
+  // --- confirm the phone, then the customer redeems and the staff hands the reward over
+  act('verify').click(); await until(() => byId(sheetEl(dom), 'acc-verified') && byId(sheetEl(dom), 'acc-verified').textContent.includes('مؤكد ✓'));
+  const token = (await db.query('SELECT tracking_token FROM orders')).rows[0].tracking_token;
+  const redeemed = await require('../server/lib/loyalty').redeem(db, { token, reward_id: saved.rewards[0].id });
+  assert.equal(redeemed.balance, 3);
+  Array.from(dom.doc.body.children).filter((c) => c.classList.contains('backdrop')).forEach((b) => b.remove());
+  tab(root, 'orders').click(); tab(root, 'loyalty').click();
+  await until(() => byClass(byId(root, 'loy-pending'), 'list-row').length === 1);
+  assert.ok(byId(root, 'loy-pending').textContent.includes(redeemed.code) && byId(root, 'loy-pending').textContent.includes('قهوة مجانية'));
+  all(byId(root, 'loy-pending'), (n) => n.dataset && n.dataset.act === 'fulfill')[0].click();
+  await until(() => byClass(byId(root, 'loy-pending'), 'list-row').length === 0);
+  assert.equal((await db.query('SELECT status FROM loyalty_redemptions')).rows[0].status, 'fulfilled');
+});
+
+test('a Manager can look up customers and handle rewards but cannot see or change the program rules; staff have no Loyalty tab', async () => {
+  const ctx = await boot(); const { root, db } = ctx;
+  await setupAndLogin(ctx);
+  const boss = await bossOf(db);
+  await users.createUser(db, boss, { full_name: 'Mona Manager', username: 'mona', role: 'manager', password: PW });
+  await users.createUser(db, boss, { full_name: 'Ahmad Khalil', username: 'ahmad', role: 'staff', password: PW });
+  await signIn(root, 'mona');                                                      // (signIn signs the previous user out first)
+  tab(root, 'loyalty').click(); await until(() => byId(root, 'loy-lookup'));
+  assert.equal(byId(root, 'loy-settings'), undefined); assert.ok(byId(root, 'loy-pending'));
+  await signIn(root, 'ahmad');
+  assert.equal(tab(root, 'loyalty'), undefined);
+});
+
+test('before migration 008 the Loyalty tab explains that the database update is needed', async () => {
+  const ctx = await boot({ migrations: ['001_init.sql', '002_menu_structure.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql'] });
+  await setupAndLogin(ctx);
+  tab(ctx.root, 'loyalty').click(); await until(() => byId(ctx.root, 'loy-not-ready'));
+  assert.ok(byId(ctx.root, 'loy-not-ready').textContent.includes('migration 008')); assert.equal(byId(ctx.root, 'loy-lookup'), undefined);
 });

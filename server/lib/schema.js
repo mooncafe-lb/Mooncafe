@@ -16,6 +16,11 @@ const PROBES = {
     'SELECT id, role, is_active, failed_attempts, locked_until FROM admins LIMIT 1',
     'SELECT id, admin_id, token_hash, expires_at FROM admin_sessions LIMIT 1',
   ],
+  loyalty: [
+    'SELECT id, phone, points_balance, lifetime_points, phone_verified_at FROM loyalty_accounts LIMIT 1',
+    'SELECT id, account_id, order_id, redemption_id, type, points, balance_after FROM loyalty_transactions LIMIT 1',
+    'SELECT id, account_id, reward_id, points_cost, code, status FROM loyalty_redemptions LIMIT 1',
+  ],
   reset: [
     'SELECT id, admin_id, token_hash, created_by, expires_at, used_at FROM admin_password_resets LIMIT 1',
     'SELECT id, order_time FROM orders LIMIT 1',
@@ -42,7 +47,7 @@ function createSchemaChecker(db, ttlMs = 15000) {
   }
   return async function status(force = false) {
     if (!force && cache && Date.now() - at < ttlMs) return cache;
-    cache = { menu: await probe(PROBES.menu), admin: await probe(PROBES.admin), staff: await probe(PROBES.staff), tracking: await probe(PROBES.tracking), reset: await probe(PROBES.reset) };
+    cache = { menu: await probe(PROBES.menu), admin: await probe(PROBES.admin), staff: await probe(PROBES.staff), tracking: await probe(PROBES.tracking), reset: await probe(PROBES.reset), loyalty: await probe(PROBES.loyalty) };
     at = Date.now();
     return cache;
   };

@@ -10,8 +10,8 @@ const { createTestDb, applyMigration } = require('./helpers/db');
 const DIR = path.join(__dirname, '..', 'migrations');
 const files = fs.readdirSync(DIR).filter((f) => /^\d+_.+\.sql$/.test(f)).sort();
 
-test('migration files are numbered 001..007 with no gaps and no duplicates', () => {
-  assert.deepEqual(files, ['001_init.sql', '002_menu_structure.sql', '003_seed_menu.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql']);
+test('migration files are numbered 001..008 with no gaps and no duplicates', () => {
+  assert.deepEqual(files, ['001_init.sql', '002_menu_structure.sql', '003_seed_menu.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql', '008_loyalty.sql']);
 });
 
 test('002, 003 and 004 contain no DROP TABLE/COLUMN, TRUNCATE or DELETE', () => {
@@ -132,4 +132,14 @@ test('a daily number can never be changed after it was given (database guard) an
   await db.query("UPDATE orders SET notes = 'old' WHERE public_code = 'MC-OLD222'");                           // old orders (no number yet) are not blocked
   const src = ['orders.js', 'adminService.js', 'staff.js', 'tracking.js', 'users.js'].map((f) => fs.readFileSync(path.join(__dirname, '..', 'server', 'lib', f), 'utf8')).join('\n');
   assert.ok(!/UPDATE orders SET[^`'"]*(daily_number|order_date|order_time)/.test(src));                      // the application never writes these after creation
+});
+
+test('008 is additive: only new loyalty tables and indexes; the ledger cannot go negative or repeat an order', () => {
+  const sql = fs.readFileSync(path.join(DIR, '008_loyalty.sql'), 'utf8').replace(/--[^\n]*/g, '');
+  assert.ok(!/DELETE\s+FROM|TRUNCATE|DROP\s|^\s*UPDATE\b|^\s*INSERT\b|ALTER\s+TABLE/im.test(sql));                     // no existing table is touched
+  assert.deepEqual([...sql.matchAll(/^CREATE TABLE (\w+)/gim)].map((m) => m[1]), ['loyalty_accounts', 'loyalty_transactions', 'loyalty_redemptions']);
+  assert.match(sql, /points_balance\s+integer NOT NULL DEFAULT 0 CHECK \(points_balance >= 0\)/); assert.match(sql, /phone\s+text NOT NULL UNIQUE/);
+  assert.match(sql, /CREATE UNIQUE INDEX loyalty_earn_once\s+ON loyalty_transactions \(order_id\)\s+WHERE type = 'earn'/);
+  assert.match(sql, /CREATE UNIQUE INDEX loyalty_redeem_once/); assert.match(sql, /CREATE UNIQUE INDEX loyalty_refund_once/);
+  assert.match(sql, /type\s+text NOT NULL CHECK \(type IN \('earn', 'redeem', 'adjust', 'refund'\)\)/);
 });

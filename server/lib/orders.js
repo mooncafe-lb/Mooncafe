@@ -325,7 +325,7 @@ async function releaseOrder(db, id, actor) {
   });
 }
 
-async function updateOrderStatus(db, id, status, note, actor) {
+async function updateOrderStatus(db, id, status, note, actor, opts = {}) {
   if (!ORDER_STATUSES.includes(status)) throw httpError(400, 'validation', { errors: { status: 'invalid_choice' } });
   await db.withTransaction(async (client) => {
     const o = await loadForUpdate(client, id);
@@ -337,6 +337,8 @@ async function updateOrderStatus(db, id, status, note, actor) {
     if (o.status === status) return;
     await client.query('UPDATE orders SET status = $1 WHERE id = $2', [status, id]);
     await logEvent(client, id, { event: 'status', status, actor, note });
+    // loyalty points are given in the same transaction, only for a completed order, once (see loyalty.awardForOrder)
+    if (status === 'completed' && opts.loyalty) await require('./loyalty').awardForOrder(client, id);
     await touch(client, actor.id);
   });
 }

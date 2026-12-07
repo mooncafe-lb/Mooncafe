@@ -7,6 +7,7 @@ const { evaluateStore } = require('./hours');
 const { createOrder } = require('./orders');
 const { normalizePhone } = require('./whatsapp');
 const { getTracking, rateOrder } = require('./tracking');
+const loyalty = require('./loyalty');
 const { loadImage } = require('./images');
 const { buildSeedMenu } = require('../seed/menu');
 
@@ -55,7 +56,7 @@ function createPublicRouter({ db, config, now = () => new Date() }) {
     const settings = await loadAll(db);
     const status = evaluateStore(settings.store_status, settings.opening_hours, now());
     res.set('Cache-Control', 'no-cache');
-    res.json(storeView(settings, status, ready, now()));
+    res.json({ ...storeView(settings, status, ready, now()), loyalty: { enabled: !!settings.loyalty.enabled && (await schema()).loyalty } });
   }));
 
   router.get('/menu', wrap(async (req, res) => {
@@ -82,6 +83,19 @@ function createPublicRouter({ db, config, now = () => new Date() }) {
     const { tracking, reset } = await schema();
     const { internal_id: _internal, ...result } = await createOrder(db, settings, req.body, now(), { tracking, orderTime: reset, baseUrl: baseUrl(req) });   // internal ids never leave the server
     res.status(result.duplicate ? 200 : 201).json(result);
+  }));
+
+  // ---- loyalty: the customer is identified ONLY by the secret tracking token of one of their orders; no phone number is ever accepted here
+  const loyaltyLimiter = rateLimit({ windowMs: 60 * 1000, max: 40, key: 'loyalty' });
+  const redeemLimiter = rateLimit({ windowMs: 60 * 1000, max: 8, key: 'loyalty-redeem' });
+  const needLoyalty = wrap(async (req, res, next) => ((await schema()).loyalty ? next() : res.status(404).json({ error: 'not_found' })));
+  router.post('/loyalty/me', loyaltyLimiter, needLoyalty, wrap(async (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+    res.json(await loyalty.customerView(db, (req.body || {}).token));
+  }));
+  router.post('/loyalty/redeem', redeemLimiter, needLoyalty, wrap(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.status(201).json(await loyalty.redeem(db, req.body));
   }));
 
   // ---- customer tracking: the secret token in the link is the only key

@@ -9,6 +9,7 @@ const { saveImage } = require('./images');
 const users = require('./users');
 const staff = require('./staff');
 const reset = require('./passwordReset');
+const loyalty = require('./loyalty');
 const { can } = require('./permissions');
 
 const toId = (v) => {
@@ -93,7 +94,7 @@ function createAdminRouter({ db, config, now = () => new Date() }) {
   // ---- everything below needs a valid admin session
   router.use(needReady, guard);
 
-  router.get('/bootstrap', wrap(async (req, res) => { const { tracking } = await schema(); res.json(await svc.bootstrap(db, req.admin, { tracking })); }));
+  router.get('/bootstrap', wrap(async (req, res) => { const { tracking } = await schema(); res.json(await svc.bootstrap(db, req.admin, { tracking, loyalty: (await schema()).loyalty })); }));
 
   router.post('/categories/reorder', need('menu.manage'), wrap(async (req, res) => { await svc.reorder(db, 'categories', req.body); res.json({ ok: true }); }));
   router.post('/categories', need('menu.manage'), wrap(async (req, res) => res.status(201).json(await svc.createCategory(db, req.body))));
@@ -133,7 +134,7 @@ function createAdminRouter({ db, config, now = () => new Date() }) {
   }));
   router.put('/orders/:id/status', wrap(async (req, res) => {
     const body = req.body || {};
-    await orders.updateOrderStatus(db, toId(req.params.id), body.status, body.note, req.admin);
+    await orders.updateOrderStatus(db, toId(req.params.id), body.status, body.note, req.admin, { loyalty: (await schema()).loyalty });
     res.json({ ok: true });
   }));
 
@@ -147,6 +148,18 @@ function createAdminRouter({ db, config, now = () => new Date() }) {
     const issued = await reset.createLink(db, config, req.admin, toId(req.params.id), now());
     res.set('Cache-Control', 'no-store');
     res.status(201).json({ ...issued, path: `/admin/#/reset/${issued.token}` });
+  }));
+  // ---- loyalty program (customer data: only roles with loyalty.view / loyalty.manage; settings stay Super Admin only)
+  const needLoyalty = wrap(async (req, res, next) => ((await schema()).loyalty ? next() : res.status(503).json({ error: 'not_ready', loyalty: false })));
+  router.get('/loyalty/accounts', need('loyalty.view'), needLoyalty, wrap(async (req, res) => res.json({ accounts: await loyalty.searchAccounts(db, String(req.query.q || '').slice(0, 60)) })));
+  router.post('/loyalty/accounts', need('loyalty.manage'), needLoyalty, wrap(async (req, res) => res.status(201).json({ id: (await loyalty.createAccount(db, req.body, req.admin)).id })));
+  router.get('/loyalty/accounts/:id', need('loyalty.view'), needLoyalty, wrap(async (req, res) => res.json(await loyalty.accountDetail(db, toId(req.params.id)))));
+  router.post('/loyalty/accounts/:id/adjust', need('loyalty.manage'), needLoyalty, wrap(async (req, res) => res.json(await loyalty.adjust(db, toId(req.params.id), req.body, req.admin))));
+  router.post('/loyalty/accounts/:id/verify', need('loyalty.manage'), needLoyalty, wrap(async (req, res) => { await loyalty.verifyPhone(db, toId(req.params.id), req.admin); res.json({ ok: true }); }));
+  router.get('/loyalty/redemptions', need('loyalty.view'), needLoyalty, wrap(async (req, res) => res.json({ redemptions: await loyalty.pendingRedemptions(db) })));
+  router.post('/loyalty/redemptions/:id/:action', need('loyalty.manage'), needLoyalty, wrap(async (req, res) => {
+    if (!['fulfill', 'cancel'].includes(req.params.action)) throw httpError(404, 'not_found');
+    await loyalty.handleRedemption(db, toId(req.params.id), req.params.action, req.admin); res.json({ ok: true });
   }));
   router.get('/staff', need('staff.view'), wrap(async (req, res) => res.json(await staff.staffDashboard(db, { tracking: (await schema()).tracking }))));
   router.get('/staff/:id/history', need('staff.view'), wrap(async (req, res) => res.json(await staff.staffHistory(db, toId(req.params.id), { tracking: (await schema()).tracking }))));

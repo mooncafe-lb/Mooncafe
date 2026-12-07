@@ -260,10 +260,19 @@ function setActive(id, { reveal = true } = {}) {
   for (const tab of tabsEl.children) { const on = tab.dataset.cat === String(id); paintTab(tab, on); if (on) activeTab = tab; }
   if (changed && reveal) revealTab(activeTab);
 }
+// ---- the page scrolls itself after a tab click: the spy ignores scroll events until that scrolling has really stopped
+// (a fixed time is not enough: a long smooth scroll can take longer, and the tabs would flick through the categories on the way)
 let spyLockUntil = 0;
+let spyLockMax = 0;
+let spyTimer = null;
+function holdSpy() {
+  const now = Date.now();
+  spyLockMax = now + 3000; spyLockUntil = now + 250;
+  clearTimeout(spyTimer); spyTimer = setTimeout(onScroll, 290);        // one last check when it is over (also covers "nothing needed to scroll")
+}
 function selectCategory(id) {
   setActive(id);
-  spyLockUntil = Date.now() + 900;                                   // let the smooth scroll finish without the spy flipping the tab back
+  holdSpy();
   const el = document.getElementById(`cat-${id}`);
   if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -278,13 +287,51 @@ function visibleCategory() {
   if (atBottom) current = sections[sections.length - 1];             // the last (short) section can never reach the top of the screen
   return Number(current.dataset.cat);
 }
+// ---- diagnostics: open the site with ?debug=tabs to see which build is running and what the tab logic sees
+const TABS_BUILD = 'tabs-v3';
+try { document.documentElement.setAttribute('data-tabs-build', TABS_BUILD); } catch (_) { /* not important */ }
+const spyInfo = { error: '', runs: 0 };
+let debugBox = null;
+function showDebug(seen) {
+  if (!debugBox) return;
+  debugBox.textContent = `${TABS_BUILD} | y=${Math.round(window.scrollY || 0)} | section=${seen} | tab=${state.active} | runs=${spyInfo.runs}${spyInfo.error ? ` | ERROR: ${spyInfo.error}` : ''}`;
+}
+if (/[?&]debug=tabs\b/.test((window.location && window.location.search) || '')) {
+  debugBox = h('div', { id: 'tabs-debug', style: { position: 'fixed', left: '6px', bottom: '6px', zIndex: '9999', background: '#000c', color: '#0f0', font: '11px/1.4 monospace', padding: '4px 8px', borderRadius: '8px', pointerEvents: 'none', direction: 'ltr' } }, TABS_BUILD);
+  document.body.appendChild(debugBox);
+}
+
 let spyQueued = false;
 function onScroll() {
-  if (spyQueued || Date.now() < spyLockUntil) return;
+  const now = Date.now();
+  if (now < spyLockUntil) {                                           // our own smooth scroll is still running: wait for it to stop
+    spyLockUntil = Math.min(Math.max(spyLockUntil, now + 200), spyLockMax);
+    clearTimeout(spyTimer); spyTimer = setTimeout(onScroll, spyLockUntil - now + 30);
+    return;
+  }
+  if (spyQueued) return;
   spyQueued = true;
-  (globalThis.requestAnimationFrame || ((fn) => setTimeout(fn, 16)))(() => { spyQueued = false; setActive(visibleCategory()); });
+  (globalThis.requestAnimationFrame || ((fn) => setTimeout(fn, 16)))(() => {
+    spyQueued = false;
+    try { spyInfo.runs += 1; const seen = visibleCategory(); setActive(seen); showDebug(seen); }
+    catch (e) { spyInfo.error = String((e && e.message) || e); console.error('[tabs] scroll tracking failed:', e); showDebug('?'); }   // never fail silently again
+  });
 }
-if (window.addEventListener) { window.addEventListener('scroll', onScroll, { passive: true }); window.addEventListener('resize', onScroll); }
+// listeners are registered once and removed again when the page is left (and restored if the browser brings the page back from its cache)
+function startScrollSpy() {
+  if (!window.addEventListener) return () => {};
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll);
+  // images and late content change the heights of the sections without any scroll: keep the tab in step with that too
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => onScroll()) : null;
+  if (ro) ro.observe(sectionsEl);
+  return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); if (ro) ro.disconnect(); clearTimeout(spyTimer); };
+}
+let stopScrollSpy = startScrollSpy();
+if (window.addEventListener) {
+  window.addEventListener('pagehide', () => { if (stopScrollSpy) { stopScrollSpy(); stopScrollSpy = null; } });
+  window.addEventListener('pageshow', (e) => { if (e && e.persisted && !stopScrollSpy) { stopScrollSpy = startScrollSpy(); onScroll(); } });
+}
 
 function renderTabs() {
   const cats = state.menu ? state.menu.categories : [];
@@ -298,7 +345,9 @@ function stage() {
   const s = state.store;
   const el = h('section', { class: 'stage', style: s.branding.hero_image_url ? { backgroundImage: `linear-gradient(rgba(0,0,0,.72), rgba(0,0,0,.72)), url(${s.branding.hero_image_url})` } : null },
     h('div', { class: 'stage-text' }, statusPill('in-stage'), h('h1', null, i18n.name(s.content, 'hero_title')), h('p', null, i18n.name(s.content, 'hero_text')),
-      h('button', { class: 'btn', type: 'button', onClick: () => { const m = document.getElementById('menu'); if (m && m.scrollIntoView) m.scrollIntoView({ behavior: 'smooth' }); } }, t('order_now'))),
+      h('div', { class: 'hero-actions' },
+        h('button', { class: 'btn', type: 'button', onClick: () => { const m = document.getElementById('menu'); if (m && m.scrollIntoView) m.scrollIntoView({ behavior: 'smooth' }); } }, t('order_now')),
+        s.loyalty && s.loyalty.enabled ? h('a', { class: 'btn ghost loyalty-btn', id: 'my-points', href: '/loyalty' }, `★ ${t('my_points')}`) : null)),
     h('div', { class: 'stage-grid' }, tray.el, summaryEl));
   if (window.IntersectionObserver) new window.IntersectionObserver((entries) => { state.stageVisible = entries[0].isIntersecting; }, { threshold: 0.2 }).observe(el);
   return el;
@@ -317,6 +366,7 @@ function renderPage() {
       h('footer', { class: 'foot' }, contactBlocks(), i18n.name(s.content, 'footer') ? h('p', { style: { gridColumn: '1 / -1' } }, i18n.name(s.content, 'footer')) : null)),
     barEl);
   renderTabs(); renderSections(); renderCartUi();
+  if (window.scrollY > 0) onScroll();                                // the browser may have restored a scrolled position: match the tab to it
   tray.setTarget(() => (state.stageVisible || !barCartBtn ? tray.slots : barCartBtn));
 }
 

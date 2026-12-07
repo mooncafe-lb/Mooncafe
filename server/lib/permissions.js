@@ -5,7 +5,7 @@ const ROLES = ['super_admin', 'manager', 'staff'];
 
 const PERMISSIONS = {
   super_admin: ['*'],
-  manager: ['orders.view', 'orders.claim', 'orders.update', 'orders.assign', 'orders.release', 'staff.view', 'users.view', 'users.manage_staff'],
+  manager: ['orders.view', 'orders.claim', 'orders.update', 'orders.assign', 'orders.release', 'staff.view', 'users.view', 'users.manage_staff', 'loyalty.view', 'loyalty.manage'],
   staff: ['orders.view', 'orders.claim', 'orders.update_own', 'orders.release_own'],
 };
 

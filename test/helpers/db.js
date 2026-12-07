@@ -49,7 +49,7 @@ function prepareValue(v) {
   return v;
 }
 
-function createTestDb({ migrations = ['001_init.sql', '002_menu_structure.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql'] } = {}) {
+function createTestDb({ migrations = ['001_init.sql', '002_menu_structure.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql', '008_loyalty.sql'] } = {}) {
   WITH_STAFF = migrations.includes('005_staff_and_order_tracking.sql');
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys = ON');

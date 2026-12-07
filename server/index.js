@@ -59,9 +59,7 @@ if (fs.existsSync(routesDir)) {
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
 
-app.use(express.static(path.join(__dirname, '..', 'public'), {
-  maxAge: config.isProd ? '1h' : 0,
-}));
+app.use(express.static(path.join(__dirname, '..', 'public'), require('./lib/staticCache').staticOptions(config.isProd)));
 
 app.use((_req, res) => res.status(404).type('text/plain').send('Not found / غير موجود'));
 

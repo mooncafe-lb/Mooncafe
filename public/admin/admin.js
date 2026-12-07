@@ -2,10 +2,11 @@ import { h, clear, t, call, toast, errorText, fields, state, closeSheet, CallErr
 import { renderMenu } from './menu.js';
 import { renderOrders } from './orders.js';
 import { renderStaff } from './staff.js';
+import { renderLoyalty } from './loyalty.js';
 import { renderStore, renderBrand, renderContent, renderTexts, renderWhatsapp } from './settings.js';
 
 const root = document.getElementById('admin');
-const TAB_PERMISSION = { orders: 'orders.view', staff: 'staff.view', menu: 'settings.manage', store: 'settings.manage', brand: 'settings.manage', content: 'settings.manage', whatsapp: 'settings.manage', texts: 'settings.manage', account: null };
+const TAB_PERMISSION = { orders: 'orders.view', staff: 'staff.view', loyalty: 'loyalty.view', menu: 'settings.manage', store: 'settings.manage', brand: 'settings.manage', content: 'settings.manage', whatsapp: 'settings.manage', texts: 'settings.manage', account: null };
 const allowedTabs = () => Object.keys(TAB_PERMISSION).filter((k) => !TAB_PERMISSION[k] || has(TAB_PERMISSION[k]));
 let tab = 'orders';
 try { state.lang = localStorage.getItem('mc_admin_lang') === 'en' ? 'en' : 'ar'; } catch (_) { /* default */ }
@@ -112,7 +113,7 @@ function draw() {
   if (!allowedTabs().includes(tab)) tab = allowedTabs()[0];
   const content = h('main', { class: 'content', id: 'tab-content' });
   const views = {
-    orders: () => renderOrders(content), staff: () => renderStaff(content), menu: () => renderMenu(content, reload),
+    orders: () => renderOrders(content), staff: () => renderStaff(content), loyalty: () => renderLoyalty(content), menu: () => renderMenu(content, reload),
     store: () => clear(content, renderStore()), brand: () => clear(content, renderBrand()), content: () => clear(content, renderContent()),
     whatsapp: () => clear(content, renderWhatsapp()), texts: () => clear(content, renderTexts()), account: () => clear(content, accountView()),
   };

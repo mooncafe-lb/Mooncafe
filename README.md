@@ -26,8 +26,8 @@ Stack: Node 20+, Express, PostgreSQL (Render). No build step. Start: `npm start`
 
 Migrations: `001` base schema, `002` menu structure, `003` menu seed (34 products, Coffee unpriced),
 `004` admin sessions, `005` staff accounts, order assignment and activity log, `006` daily order numbers,
-private tracking links and customer rating, `007` dashboard password-reset tokens, the order's local time column and a guard that keeps a daily number unchangeable. Never edit an applied migration: add a new numbered file.
-All of 002-007 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is applied the shop keeps working exactly as before
+private tracking links and customer rating, `007` dashboard password-reset tokens, the order's local time column and a guard that keeps a daily number unchangeable, `008` loyalty program (accounts, points ledger, redemptions). Never edit an applied migration: add a new numbered file.
+All of 002-008 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is applied the shop keeps working exactly as before
 (old order reference, no tracking link); the tracking features switch on by themselves once 006 is applied.
 
 ## First run
@@ -52,6 +52,30 @@ All of 002-007 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is appl
   last activity and past orders.
 * Permissions are checked on the server on every request (`server/lib/permissions.js`); the browser only hides buttons.
   The last active Super Admin cannot be disabled, demoted or deleted; nobody can disable or delete their own account.
+
+## Loyalty program ("نقاطي")
+
+* Off until a **Super Admin** turns it on in Admin > Loyalty (nothing is given before that). Needs migration 008.
+* **Rules (editable):** points per amount (for example 1 point per 100,000 LBP of products; the delivery fee is not counted, fractions are dropped),
+  the rewards and their point costs, and whether a customer's phone number must be confirmed before redeeming.
+* **Earning:** points are added automatically, in the same database transaction that sets an order to **Delivered/completed**, once per order
+  (a unique index refuses a second award, however often the status is updated). Cancelled and unfinished orders never earn.
+* **Accounts:** one per customer phone number (created at the first earned points, no sign-up). Every change is a row in `loyalty_transactions`
+  (earn, redeem, adjust, refund) and the balance is changed by one atomic statement that can never go below zero.
+* **Customers** open **"نقاطي"** (button on the menu page, the order confirmation and the tracking page). They are identified only by the secret
+  tracking key of one of their orders (kept in their own browser, or pasted from the tracking link) - never by typing a phone number - and can see only
+  their own balance (phone masked), rewards and history. They ask for a reward; the cost always comes from the server settings.
+* **Phone confirmation:** because there is no SMS service, a Super Admin or Manager confirms the number (for example after receiving the customer's WhatsApp
+  message from that number) with the "Confirm number" button. Until then redemption is blocked (this can be switched off in the rules).
+* **Dashboard:** search by phone number, balance and full history, manual add/deduct (a reason is required and the staff member is recorded),
+  confirm number, hand over or cancel a pending reward (cancelling returns the points once). Roles: Super Admin everything incl. the rules;
+  Manager customers and rewards; Staff nothing.
+
+## Page code is never cached for long
+
+`server/lib/staticCache.js`: html, js and css are re-checked with the server on every visit (ETag, a tiny 304 answer when unchanged). Before, browsers kept
+`app.js` for an hour, so a deployed fix could stay invisible. Open the site with `?debug=tabs` to see which build of the category-tab code is running.
+Real-browser tests (Chromium via Playwright): `yarn test:browser` (skipped automatically where Chromium is not installed).
 
 ## Forgotten dashboard password (no e-mail needed)
 

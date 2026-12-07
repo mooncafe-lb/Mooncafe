@@ -44,6 +44,9 @@ export function errorText(err) {
   if (b.error === 'unsupported_image_type') return t('err_img_type');
   if (b.error === 'image_save_failed') return t('err_img_upload');
   if (b.error === 'image_unreachable') return t('err_img_unreachable');
+  if (b.error === 'insufficient_points') return t('err_insufficient');
+  if (b.error === 'already_handled') return t('err_already_handled');
+  if (b.error === 'reason_required') return t('err_reason');
   if (b.error === 'invalid_recovery') return t('err_recovery');
   if (b.error === 'recovery_disabled') return t('err_recovery_disabled');
   if (b.error === 'invalid_token') return t('err_reset_invalid');

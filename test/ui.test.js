@@ -429,3 +429,22 @@ test('browser code never calls array methods directly on .children (it is an HTM
   });
   assert.deepEqual(bad, []);
 });
+
+test('page code is always revalidated (no 1-hour cache for html/js/css); pictures may still be cached', () => {
+  const { staticOptions } = require('../server/lib/staticCache');
+  const o = staticOptions(true); const seen = {};
+  for (const f of ['/p/js/app.js', '/p/js/sheets.js', '/p/css/site.css', '/p/index.html', '/p/track.html', '/p/admin/admin.js']) { o.setHeaders({ setHeader: (k, v) => { seen[f] = v; } }, f); }
+  o.setHeaders({ setHeader: () => assert.fail('pictures keep the default cache header') }, '/p/assets/moon-cafe-logo.png');
+  assert.deepEqual(Object.values(seen), Array(6).fill('no-cache')); assert.equal(o.maxAge, '1h'); assert.equal(staticOptions(false).maxAge, 0);
+});
+
+test('"My points" button shows on the menu page only while the loyalty program is on', async () => {
+  const { setSetting } = require('./helpers/fixtures');
+  const rules = { enabled: true, earn_points: 1, per_lbp: 100000, require_verified_phone: true, rewards: [] };
+  const on = await boot({ db: await freshDb({ open: true }).then(async (d) => { await setSetting(d, 'loyalty', rules); return d; }) });
+  const link = byClass(on.root, 'loyalty-btn')[0];
+  assert.ok(link && link.getAttribute('href') === '/loyalty' && link.textContent.includes('نقاطي'));
+  const off = await boot({ db: await freshDb({ open: true }).then(async (d) => { await setSetting(d, 'loyalty', { ...rules, enabled: false }); return d; }) });
+  assert.equal(byClass(off.root, 'loyalty-btn').length, 0);
+  assert.ok(byClass(off.root, 'btn').some((b) => b.textContent === 'اطلب الآن'));                 // the existing "Order now" button is untouched
+});

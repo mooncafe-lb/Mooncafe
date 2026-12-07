@@ -1,0 +1,15 @@
+.loy-balance { text-align: center; }
+.loy-number { font-size: 3.6rem; font-weight: 800; color: var(--primary); line-height: 1.05; direction: ltr; }
+.loy-unit { color: var(--muted); font-weight: 700; }
+.loy-note { color: var(--muted); font-size: .88rem; margin: 8px 0 0; }
+.loy-badge { display: inline-block; margin-top: 10px; padding: 4px 14px; border-radius: 999px; font-weight: 800; font-size: .85rem; border: 1px solid #333; }
+.loy-badge.ok { border-color: var(--primary); color: var(--primary); }
+.loy-reward { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 12px; border-bottom: 1px solid #222; } .loy-reward:last-child { border-bottom: 0; }
+.loy-reward small { display: block; color: var(--muted); }
+.loy-code { text-align: center; border-color: var(--primary); } .loy-code b { display: block; font-size: 1.8rem; letter-spacing: .08em; color: var(--primary); direction: ltr; margin-block: 8px; }
+.loy-row { display: flex; justify-content: space-between; gap: 12px; padding-block: 9px; border-bottom: 1px solid #222; } .loy-row:last-child { border-bottom: 0; }
+.loy-row small { display: block; color: var(--muted); }
+.loy-pts { font-weight: 800; direction: ltr; white-space: nowrap; } .loy-pts.plus { color: var(--primary); } .loy-pts.minus { color: #FF8A78; }
+.loy-paste { display: grid; gap: 10px; }
+.btn.ghost.loyalty-btn { margin-inline-start: 8px; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
