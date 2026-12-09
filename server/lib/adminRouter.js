@@ -10,6 +10,7 @@ const users = require('./users');
 const staff = require('./staff');
 const reset = require('./passwordReset');
 const loyalty = require('./loyalty');
+const { walletFor } = require('./wallet/worker');
 const { can } = require('./permissions');
 
 const toId = (v) => {
@@ -18,7 +19,8 @@ const toId = (v) => {
   return n;
 };
 
-function createAdminRouter({ db, config, now = () => new Date() }) {
+function createAdminRouter({ db, config, now = () => new Date(), wallet }) {
+  const walletSvc = wallet || walletFor(db, config);
   const express = require('express');
   const router = express.Router();
   const schema = createSchemaChecker(db);
@@ -151,7 +153,7 @@ function createAdminRouter({ db, config, now = () => new Date() }) {
   }));
   // ---- loyalty program (customer data: only roles with loyalty.view / loyalty.manage; settings stay Super Admin only)
   const needLoyalty = wrap(async (req, res, next) => ((await schema()).loyalty ? next() : res.status(503).json({ error: 'not_ready', loyalty: false })));
-  router.get('/loyalty/accounts', need('loyalty.view'), needLoyalty, wrap(async (req, res) => res.json({ accounts: await loyalty.searchAccounts(db, String(req.query.q || '').slice(0, 60)) })));
+  router.get('/loyalty/accounts', need('loyalty.view'), needLoyalty, wrap(async (req, res) => res.json({ accounts: await loyalty.searchAccounts(db, String(req.query.q || '').slice(0, 60), { wallet: (await schema()).wallet }) })));
   router.post('/loyalty/accounts', need('loyalty.manage'), needLoyalty, wrap(async (req, res) => res.status(201).json({ id: (await loyalty.createAccount(db, req.body, req.admin)).id })));
   router.get('/loyalty/accounts/:id', need('loyalty.view'), needLoyalty, wrap(async (req, res) => res.json(await loyalty.accountDetail(db, toId(req.params.id)))));
   router.post('/loyalty/accounts/:id/adjust', need('loyalty.manage'), needLoyalty, wrap(async (req, res) => res.json(await loyalty.adjust(db, toId(req.params.id), req.body, req.admin))));
@@ -160,6 +162,17 @@ function createAdminRouter({ db, config, now = () => new Date() }) {
   router.post('/loyalty/redemptions/:id/:action', need('loyalty.manage'), needLoyalty, wrap(async (req, res) => {
     if (!['fulfill', 'cancel'].includes(req.params.action)) throw httpError(404, 'not_found');
     await loyalty.handleRedemption(db, toId(req.params.id), req.params.action, req.admin); res.json({ ok: true });
+  }));
+  // ---- Google Wallet (Super Admin only). Facts only: no credential value is ever returned.
+  router.get('/wallet/status', need('settings.manage'), wrap(async (req, res) => res.json(await walletSvc.status())));
+  router.post('/wallet/check', need('settings.manage'), wrap(async (req, res) => res.json(await walletSvc.checkConnection())));
+  router.post('/wallet/sync-class', need('settings.manage'), wrap(async (req, res) => {
+    if (!(await schema()).wallet) throw httpError(503, 'not_ready');
+    try { res.json(await walletSvc.syncClass()); } catch (e) { console.error('[wallet] class sync failed:', String(e.message).slice(0, 200)); res.status(502).json({ error: 'wallet_failed', message: String(e.message).slice(0, 200) }); }
+  }));
+  router.post('/wallet/refresh-all', need('settings.manage'), wrap(async (req, res) => {
+    if (!(await schema()).wallet) throw httpError(503, 'not_ready');
+    await walletSvc.markAllDirty(); res.json({ ok: true });
   }));
   router.get('/staff', need('staff.view'), wrap(async (req, res) => res.json(await staff.staffDashboard(db, { tracking: (await schema()).tracking }))));
   router.get('/staff/:id/history', need('staff.view'), wrap(async (req, res) => res.json(await staff.staffHistory(db, toId(req.params.id), { tracking: (await schema()).tracking }))));

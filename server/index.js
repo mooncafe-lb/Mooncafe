@@ -82,6 +82,8 @@ async function start() {
   } else if (migration.pending > 0) {
     console.warn(`[server] ${migration.pending} migration(s) pending (mode: ${migration.mode}); starting on the existing database schema`);
   }
+  // keeps Google Wallet cards in step with loyalty balances; does nothing until the credentials and migration 009 exist
+  require('./lib/wallet/worker').startWalletWorker({ db, config });
   const server = app.listen(config.port, '0.0.0.0', () => {
     console.log(`[server] listening on port ${config.port}`);
   });

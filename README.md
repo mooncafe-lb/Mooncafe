@@ -26,8 +26,8 @@ Stack: Node 20+, Express, PostgreSQL (Render). No build step. Start: `npm start`
 
 Migrations: `001` base schema, `002` menu structure, `003` menu seed (34 products, Coffee unpriced),
 `004` admin sessions, `005` staff accounts, order assignment and activity log, `006` daily order numbers,
-private tracking links and customer rating, `007` dashboard password-reset tokens, the order's local time column and a guard that keeps a daily number unchangeable, `008` loyalty program (accounts, points ledger, redemptions). Never edit an applied migration: add a new numbered file.
-All of 002-008 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is applied the shop keeps working exactly as before
+private tracking links and customer rating, `007` dashboard password-reset tokens, the order's local time column and a guard that keeps a daily number unchangeable, `008` loyalty program (accounts, points ledger, redemptions), `009` Google Wallet cards (one table). Never edit an applied migration: add a new numbered file.
+All of 002-009 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is applied the shop keeps working exactly as before
 (old order reference, no tracking link); the tracking features switch on by themselves once 006 is applied.
 
 ## First run
@@ -70,6 +70,14 @@ All of 002-008 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is appl
 * **Dashboard:** search by phone number, balance and full history, manual add/deduct (a reason is required and the staff member is recorded),
   confirm number, hand over or cancel a pending reward (cancelling returns the points once). Roles: Super Admin everything incl. the rules;
   Manager customers and rewards; Staff nothing.
+
+## Google Wallet card (Google only)
+
+One Wallet card per loyalty account: first name (optional), member number, points, next reward, a random QR (never the phone number), Moon Cafe's
+location for Nearby Passes, and a **view-only** link back to "نقاطي". Created when the customer taps *Add to Google Wallet*; updated automatically
+(background run, retries) on every balance change. Credentials live only in Render environment variables (`GOOGLE_WALLET_ISSUER_ID`,
+`GOOGLE_WALLET_SERVICE_ACCOUNT_JSON`). Needs migrations 008 and 009. Full steps, the real-device checklist and troubleshooting: **WALLET_SETUP.md**.
+Code: `server/lib/wallet/` (config, google, card, service, worker); dashboard: Loyalty tab > Google Wallet (Super Admin).
 
 ## Page code is never cached for long
 

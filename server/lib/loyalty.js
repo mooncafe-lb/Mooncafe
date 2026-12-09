@@ -26,6 +26,10 @@ async function getOrCreateAccount(client, phone, name = '') {
   return (await client.query('SELECT * FROM loyalty_accounts WHERE phone = $1', [phone])).rows[0];
 }
 
+// Other parts of the shop (the Google Wallet card) can ask to be told, inside the same transaction, that a balance changed.
+let balanceHook = null;
+const setBalanceHook = (fn) => { balanceHook = fn; };
+
 // one atomic balance change + its ledger row. Returns the new balance, or null when it would go below zero.
 async function applyChange(client, { account, points, type, orderId = null, redemptionId = null, reason = '', actor = null }) {
   const gained = Math.max(points, 0);
@@ -37,6 +41,7 @@ async function applyChange(client, { account, points, type, orderId = null, rede
   await client.query(
     'INSERT INTO loyalty_transactions (account_id, order_id, redemption_id, type, points, balance_after, reason, admin_id, actor_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
     [account.id, orderId, redemptionId, type, points, balance, String(reason).slice(0, 200), actor ? actor.id : null, actor ? actor.name : '']);
+  if (balanceHook) await balanceHook(client, account.id);
   return balance;
 }
 
@@ -58,6 +63,7 @@ async function awardForOrder(client, orderId) {
   if (!claim.rows[0]) return { skipped: 'already_awarded' };
   const upd = await client.query('UPDATE loyalty_accounts SET points_balance = points_balance + $1, lifetime_points = lifetime_points + $1 WHERE id = $2 RETURNING points_balance', [points, account.id]);
   await client.query('UPDATE loyalty_transactions SET balance_after = $1 WHERE id = $2', [upd.rows[0].points_balance, claim.rows[0].id]);
+  if (balanceHook) await balanceHook(client, account.id);
   return { awarded: points, balance: upd.rows[0].points_balance };
 }
 
@@ -76,7 +82,15 @@ const publicRewards = (cfg, balance) => cfg.rewards.filter((r) => r.active).map(
 async function customerView(db, token) {
   const cfg = await config(db);
   if (!cfg.enabled) return { enabled: false };
-  const phone = await phoneForToken(db, token);
+  return viewForPhone(db, cfg, await phoneForToken(db, token), true);
+}
+// view-only access (the key inside a Wallet card): same data, but no redeeming
+async function customerViewForPhone(db, phone) {
+  const cfg = await config(db);
+  if (!cfg.enabled) return { enabled: false };
+  return viewForPhone(db, cfg, phone, false);
+}
+async function viewForPhone(db, cfg, phone, canRedeem) {
   const account = (await db.query('SELECT * FROM loyalty_accounts WHERE phone = $1', [phone])).rows[0];
   const balance = account ? account.points_balance : 0;
   const history = account ? (await db.query(
@@ -86,6 +100,7 @@ async function customerView(db, token) {
   const redemptions = account ? (await db.query('SELECT code, reward_name_ar, reward_name_en, points_cost, status, created_at FROM loyalty_redemptions WHERE account_id = $1 ORDER BY id DESC LIMIT 20', [account.id])).rows : [];
   return {
     enabled: true,
+    can_redeem: canRedeem,
     phone_masked: maskPhone(phone),
     balance, lifetime: account ? account.lifetime_points : 0, verified: !!(account && account.phone_verified_at),
     require_verified: !!cfg.require_verified_phone,
@@ -174,9 +189,13 @@ async function handleRedemption(db, id, action, actor) {
 
 const adminAccount = (a) => ({ id: a.id, phone: a.phone, name: a.name, balance: a.points_balance, lifetime: a.lifetime_points, verified: !!a.phone_verified_at, verified_at: a.phone_verified_at ? stampOut(a.phone_verified_at) : null });
 
-async function searchAccounts(db, q) {
+async function searchAccounts(db, q, { wallet = false } = {}) {
   const term = String(q || '').trim();
   if (!term) return [];
+  if (wallet && (/^MC-\d{3,}$/i.test(term) || /^[A-Za-z0-9_-]{20,40}$/.test(term))) {          // member number or the QR content of a wallet card
+    const r = (await db.query('SELECT a.* FROM wallet_passes p JOIN loyalty_accounts a ON a.id = p.account_id WHERE p.member_code = $1 OR p.barcode_value = $2', [term.toUpperCase(), term])).rows;
+    if (r.length) return r.map(adminAccount);
+  }
   const phone = normalizePhone(term);
   const rows = phone
     ? (await db.query('SELECT * FROM loyalty_accounts WHERE phone = $1', [phone.e164])).rows
@@ -205,4 +224,11 @@ async function pendingRedemptions(db) {
   return rows.map((r) => ({ id: r.id, code: r.code, reward_name_ar: r.reward_name_ar, reward_name_en: r.reward_name_en, points_cost: r.points_cost, phone: r.phone, name: r.name, verified: !!r.phone_verified_at, at: stampOut(r.created_at) }));
 }
 
-module.exports = { config, pointsFor, awardForOrder, customerView, redeem, adjust, verifyPhone, createAccount, handleRedemption, searchAccounts, accountDetail, pendingRedemptions, maskPhone };
+async function orderIdentity(db, token) {
+  if (typeof token !== 'string' || !TOKEN.test(token)) throw httpError(404, 'not_found');
+  const row = (await db.query('SELECT phone, customer_name FROM orders WHERE tracking_token = $1', [token])).rows[0];
+  if (!row) throw httpError(404, 'not_found');
+  return { phone: row.phone, name: row.customer_name };
+}
+
+module.exports = { setBalanceHook, getOrCreateAccount, orderIdentity, customerViewForPhone, config, pointsFor, awardForOrder, customerView, redeem, adjust, verifyPhone, createAccount, handleRedemption, searchAccounts, accountDetail, pendingRedemptions, maskPhone };

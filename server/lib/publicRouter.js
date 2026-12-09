@@ -8,6 +8,7 @@ const { createOrder } = require('./orders');
 const { normalizePhone } = require('./whatsapp');
 const { getTracking, rateOrder } = require('./tracking');
 const loyalty = require('./loyalty');
+const { walletFor } = require('./wallet/worker');
 const { loadImage } = require('./images');
 const { buildSeedMenu } = require('../seed/menu');
 
@@ -42,7 +43,8 @@ function storeView(settings, status, ready, nowDate) {
   };
 }
 
-function createPublicRouter({ db, config, now = () => new Date() }) {
+function createPublicRouter({ db, config, now = () => new Date(), wallet }) {
+  const walletSvc = wallet || walletFor(db, config);
   const express = require('express');
   const router = express.Router();
   const schema = createSchemaChecker(db);
@@ -56,7 +58,8 @@ function createPublicRouter({ db, config, now = () => new Date() }) {
     const settings = await loadAll(db);
     const status = evaluateStore(settings.store_status, settings.opening_hours, now());
     res.set('Cache-Control', 'no-cache');
-    res.json({ ...storeView(settings, status, ready, now()), loyalty: { enabled: !!settings.loyalty.enabled && (await schema()).loyalty } });
+    // the buttons only appear when everything is really in place (tables, credentials, programme on, Google Wallet switched on)
+    res.json({ ...storeView(settings, status, ready, now()), loyalty: { enabled: !!settings.loyalty.enabled && (await schema()).loyalty }, wallet: { google: (await walletSvc.available()).ok } });
   }));
 
   router.get('/menu', wrap(async (req, res) => {
@@ -91,7 +94,19 @@ function createPublicRouter({ db, config, now = () => new Date() }) {
   const needLoyalty = wrap(async (req, res, next) => ((await schema()).loyalty ? next() : res.status(404).json({ error: 'not_found' })));
   router.post('/loyalty/me', loyaltyLimiter, needLoyalty, wrap(async (req, res) => {
     res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
-    res.json(await loyalty.customerView(db, (req.body || {}).token));
+    const body = req.body || {};
+    if (typeof body.wallet_key === 'string') {                               // the link inside the Google Wallet card: VIEW ONLY
+      const who = await walletSvc.accountForKey(body.wallet_key);
+      if (!who) throw httpError(404, 'not_found');
+      return res.json(await loyalty.customerViewForPhone(db, who.phone));
+    }
+    return res.json(await loyalty.customerView(db, body.token));
+  }));
+  // "Add to Google Wallet": only the owner of an order (secret tracking key) gets a link; it contains no phone number or personal data
+  const walletLimiter = rateLimit({ windowMs: 60 * 1000, max: 10, key: 'wallet-google' });
+  router.post('/wallet/google', walletLimiter, wrap(async (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+    res.status(201).json(await walletSvc.saveLink((req.body || {}).token));
   }));
   router.post('/loyalty/redeem', redeemLimiter, needLoyalty, wrap(async (req, res) => {
     res.set('Cache-Control', 'no-store');

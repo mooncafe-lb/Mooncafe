@@ -40,6 +40,11 @@ const DEFAULTS = {
   feedback: { review_url: '' },
   // Loyalty program. Off until a Super Admin turns it on. points = floor(items total / per_lbp) * earn_points
   loyalty: { enabled: false, earn_points: 1, per_lbp: 100000, require_verified_phone: true, rewards: [] },
+  // Google Wallet card (no secrets here: the Google credentials are Render environment variables)
+  wallet: {
+    google_enabled: false, program_name_en: 'Moon Cafe Rewards', program_name_ar: 'نقاط مون كافيه', background_color: '#FFC000', logo_image_id: null,
+    site_url: 'https://mooncafe-mdce.onrender.com', latitude: 33.622093, longitude: 35.410256, nearby_enabled: true, show_name: true,
+  },
 };
 
 const T = (max = 300, opts = {}) => S.str({ max, def: '', ...opts });
@@ -90,6 +95,14 @@ const SHAPES = {
     overrides: S.map(/^[a-z0-9_.]{1,60}$/, S.obj({ ar: T(300), en: T(300) })),
   }),
   feedback: S.obj({ review_url: S.str({ max: 500, def: '', pattern: /^https:\/\/\S+$/ }) }),
+  wallet: S.obj({
+    google_enabled: S.bool({ def: false }),
+    program_name_en: S.str({ min: 1, max: 40, def: 'Moon Cafe Rewards' }), program_name_ar: S.str({ min: 1, max: 40, def: 'نقاط مون كافيه' }),
+    background_color: S.color({ def: '#FFC000' }), logo_image_id: S.int({ min: 1, nullable: true, def: null }),
+    site_url: S.str({ max: 200, def: 'https://mooncafe-mdce.onrender.com', pattern: /^https:\/\/[^\s/]+(\/\S*)?$/ }),
+    latitude: S.num({ min: -90, max: 90 }), longitude: S.num({ min: -180, max: 180 }),
+    nearby_enabled: S.bool({ def: true }), show_name: S.bool({ def: true }),
+  }),
   loyalty: S.obj({
     enabled: S.bool({ def: false }),
     earn_points: S.int({ min: 1, max: 1000, def: 1 }),

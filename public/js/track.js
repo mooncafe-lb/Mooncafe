@@ -1,6 +1,7 @@
 import { h, clear } from './h.js';
 import { api, ApiError } from './api.js';
 import { createI18n } from './i18n.js';
+import { googleWalletButton } from './walletButton.js';
 
 function safeStorage() {
   try { const s = window.localStorage; s.setItem('mc_probe', '1'); s.removeItem('mc_probe'); return s; } catch (_) { return { getItem: () => null, setItem: () => {} }; }
@@ -10,7 +11,7 @@ const i18n = createI18n(storage.getItem('mc_lang') || 'ar');
 const t = (k, v) => i18n.t(k, v);
 const root = document.getElementById('app');
 const token = (window.location.pathname || '').split('/').filter(Boolean)[1] || '';
-const state = { data: null, notFound: false, offline: false, ratingError: false };
+const state = { data: null, notFound: false, offline: false, ratingError: false, walletGoogle: false, walletError: '' };
 
 function applyLang() {
   document.documentElement.lang = i18n.lang; document.documentElement.dir = i18n.dir; storage.setItem('mc_lang', i18n.lang);
@@ -23,6 +24,7 @@ async function applyBranding() {
     const style = document.documentElement.style; const b = s.branding;
     style.setProperty('--primary', b.primary_color); style.setProperty('--bg', b.page_background); style.setProperty('--surface', b.surface_color);
     style.setProperty('--on-dark', b.text_on_dark); style.setProperty('--on-primary', b.text_on_primary);
+    state.walletGoogle = !!(s.wallet && s.wallet.google);
     i18n.setCurrency({ ar: s.content.currency_ar, en: s.content.currency_en }); i18n.setOverrides(s.content.overrides);
     render();
   } catch (_) { /* the default colours are the brand colours already */ }
@@ -61,7 +63,9 @@ function feedback(d) {
       class: `star${rated && n <= rated ? ' on' : ''}`, type: 'button', disabled: !!rated, 'aria-label': `${n} ${t('star')}`, dataset: { star: String(n) }, onClick: () => rate(n),
     }, '★'))),
     state.ratingError ? h('div', { class: 'err' }, t('rate_error')) : null,
-    rated && f.review_url ? h('a', { class: 'btn', href: f.review_url, target: '_blank', rel: 'noopener noreferrer' }, t('review_cta')) : null);
+    rated && f.review_url ? h('a', { class: 'btn', href: f.review_url, target: '_blank', rel: 'noopener noreferrer' }, t('review_cta')) : null,
+    state.walletGoogle ? googleWalletButton({ api, t, getToken: () => token, onError: (m) => { state.walletError = m; render(); } }) : null,
+    state.walletError ? h('div', { class: 'err', id: 'wallet-error' }, state.walletError) : null);
 }
 
 function render() {

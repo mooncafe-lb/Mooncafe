@@ -15,10 +15,10 @@ const { createPublicRouter } = require('../../server/lib/publicRouter');
 const PUBLIC = path.join(__dirname, '..', '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
-async function startSite({ port = 0, publicDir = PUBLIC, cache = 'production' } = {}) {
+async function startSite({ port = 0, publicDir = PUBLIC, cache = 'production', wallet } = {}) {
   const { staticOptions } = require('../../server/lib/staticCache');
   const db = await freshDb();
-  const pub = createPublicRouter({ db, config: {} });
+  const pub = createPublicRouter({ db, config: {}, wallet: typeof wallet === 'function' ? wallet(db) : wallet });
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://x');

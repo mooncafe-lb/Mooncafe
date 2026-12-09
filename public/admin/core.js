@@ -79,7 +79,7 @@ export const fields = {
   text: (label, value, o = {}) => { const i = h('input', { class: 'input', type: 'text', value: value || '', maxlength: o.max, dir: o.dir, placeholder: o.placeholder }); return { el: wrapField(label, i, o.hint), get: () => i.value }; },
   area: (label, value, o = {}) => { const i = h('textarea', { class: 'input', value: value || '', maxlength: o.max, rows: o.rows || 3, dir: o.dir, placeholder: o.placeholder }); return { el: wrapField(label, i, o.hint), get: () => i.value }; },
   number: (label, value, o = {}) => {
-    const i = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: o.min, value: value == null ? '' : String(value), placeholder: o.placeholder });
+    const i = h('input', { class: 'input', type: 'number', inputmode: o.step ? 'decimal' : 'numeric', step: o.step, min: o.min, value: value == null ? '' : String(value), placeholder: o.placeholder });
     return { el: wrapField(label, i, o.hint), get: () => (String(i.value).trim() === '' ? null : Number(i.value)) };
   },
   color: (label, value) => { const i = h('input', { class: 'input color', type: 'color', value: value || '#000000' }); return { el: wrapField(label, i), get: () => i.value }; },

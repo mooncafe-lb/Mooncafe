@@ -1,4 +1,4 @@
-import { h, clear, t, call, toast, errorText, fields, sheet, closeSheet, state, has } from './core.js';
+import { h, clear, t, call, toast, errorText, fields, sheet, closeSheet, state, has, imagePicker, imageProblem } from './core.js';
 
 const stampText = (a) => (a ? `${a.date} ${state.lang === 'ar' ? a.time.ar : a.time.en}` : '');
 const rname = (r) => (state.lang === 'ar' ? r.reward_name_ar : r.reward_name_en) || r.reward_name_en || r.reward_name_ar || '';
@@ -103,10 +103,58 @@ function pendingBox() {
   return h('section', { class: 'box' }, h('h3', null, t('loy_pending')), box);
 }
 
+// ---------------------------------------------------------------- Google Wallet card (Super Admin only)
+function walletBox() {
+  const cfg = (state.data.settings && state.data.settings.wallet) || {};
+  const enabled = fields.bool(t('wal_enable'), cfg.google_enabled);
+  const nameEn = fields.text(t('wal_name_en'), cfg.program_name_en, { max: 40, dir: 'ltr' }); const nameAr = fields.text(t('wal_name_ar'), cfg.program_name_ar, { max: 40 });
+  const color = fields.color(t('wal_color'), cfg.background_color || '#FFC000');
+  const logo = imagePicker(t('wal_logo'), cfg.logo_image_id || null, { kind: 'logo' });
+  const site = fields.text(t('wal_site'), cfg.site_url, { max: 200, dir: 'ltr' });
+  const lat = fields.number(t('wal_lat'), cfg.latitude, { step: 'any' }); const lng = fields.number(t('wal_lng'), cfg.longitude, { step: 'any' });
+  const nearby = fields.bool(t('wal_nearby'), cfg.nearby_enabled); const showName = fields.bool(t('wal_show_name'), cfg.show_name);
+  const msg = h('div', { class: 'err', role: 'alert' }); const info = h('div', { class: 'notice info', id: 'wal-info', style: { display: 'none' } });
+  const statusEl = h('div', { id: 'wal-status', class: 'box' });
+  const say = (text) => { info.style.display = ''; info.textContent = text; };
+
+  async function loadStatus() {
+    try {
+      const s = await call('/wallet/status');
+      const p = s.credentials.problem; const reason = s.available && s.available.reason;
+      clear(statusEl, h('h4', null, t('wal_status')),
+        h('ul', { class: 'wal-list' },
+          h('li', null, s.database.loyalty ? '✓ ' : '✗ ', s.database.loyalty ? (s.database.wallet ? t('wal_db_ok') : t('wal_db_missing')) : t('wal_loyalty_missing')),
+          h('li', null, s.credentials.configured ? '✓ ' : '✗ ', s.credentials.configured ? t('wal_creds_ok') : `${t('wal_creds_missing')}${p ? `: ${t('wal_problems')[p] || p}` : ''}`),
+          s.credentials.service_account_email ? h('li', { dir: 'ltr' }, `${t('wal_account')}: ${s.credentials.service_account_email}`) : null,
+          s.credentials.class_id ? h('li', { dir: 'ltr' }, `${t('wal_class')}: ${s.credentials.class_id}`) : null,
+          s.passes ? h('li', null, t('wal_passes', s.passes)) : null,
+          h('li', { id: 'wal-available' }, s.available.ok ? t('wal_available') : `${t('wal_unavailable')}${reason ? ` (${t('wal_reasons')[reason] || reason})` : ''}`),
+          s.recent_error ? h('li', { class: 'err' }, `${t('wal_last_error')}: ${s.recent_error}`) : null));
+    } catch (e) { clear(statusEl, h('p', { class: 'err' }, errorText(e))); }
+  }
+  const run = (fn) => async () => { msg.textContent = ''; try { await fn(); } catch (e) { msg.textContent = errorText(e); } finally { await loadStatus(); } };
+  const save = run(async () => {
+    const problem = imageProblem(logo); if (problem) { msg.textContent = problem; return; }
+    const la = lat.get(); const lo = lng.get();
+    if (la === null || lo === null || la < -90 || la > 90 || lo < -180 || lo > 180) { msg.textContent = t('wal_err_coords'); return; }
+    const body = { google_enabled: enabled.get(), program_name_en: nameEn.get().trim(), program_name_ar: nameAr.get().trim(), background_color: color.get().toUpperCase(), logo_image_id: logo.get(), site_url: site.get().trim().replace(/\/+$/, ''), latitude: la, longitude: lo, nearby_enabled: nearby.get(), show_name: showName.get() };
+    const res = await call('/settings/wallet', { method: 'PUT', body }); state.data.settings.wallet = res.value; toast(t('saved'));
+  });
+  loadStatus();
+  return h('section', { class: 'box', id: 'wal-settings' }, h('h3', null, t('wal_title')), statusEl, info,
+    enabled.el, nameEn.el, nameAr.el, color.el, logo.el, site.el, h('div', { class: 'grid2' }, lat.el, lng.el), nearby.el, h('p', { class: 'hint' }, t('wal_nearby_hint')), showName.el, msg,
+    h('button', { class: 'btn', type: 'button', dataset: { act: 'wal-save' }, onClick: save }, t('wal_save')),
+    h('div', { class: 'chips', style: { marginTop: '10px' } },
+      h('button', { class: 'btn small ghost', type: 'button', dataset: { act: 'wal-check' }, onClick: run(async () => { const r = await call('/wallet/check', { method: 'POST' }); say(t('wal_checks')[r.state] || r.message || r.state); }) }, t('wal_check')),
+      h('button', { class: 'btn small ghost', type: 'button', dataset: { act: 'wal-sync' }, onClick: run(async () => { await call('/wallet/sync-class', { method: 'POST' }); say(t('wal_synced')); }) }, t('wal_sync_class')),
+      h('button', { class: 'btn small ghost', type: 'button', dataset: { act: 'wal-refresh' }, onClick: run(async () => { await call('/wallet/refresh-all', { method: 'POST' }); say(t('wal_refreshed')); }) }, t('wal_refresh_all'))));
+}
+
 export function renderLoyalty(container) {
   const ready = !!(state.data.features && state.data.features.loyalty);
   clear(container, h('h2', null, t('tab_loyalty')),
     ready ? null : h('div', { class: 'notice info', id: 'loy-not-ready' }, t('loy_not_ready')),
     has('settings.manage') ? settingsBox() : null,
+    has('settings.manage') ? walletBox() : null,
     ready ? searchBox() : null, ready ? pendingBox() : null);
 }

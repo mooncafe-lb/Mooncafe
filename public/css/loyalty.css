@@ -13,3 +13,11 @@
 .loy-paste { display: grid; gap: 10px; }
 .btn.ghost.loyalty-btn { margin-inline-start: 8px; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Add to Google Wallet */
+.wallet-box { text-align: center; }
+.wallet-btn { background: none; border: 0; padding: 0; cursor: pointer; display: inline-block; }
+.wallet-btn[disabled] { opacity: .6; cursor: progress; }
+.wallet-img { height: 48px; width: auto; max-width: 100%; display: block; }
+.wallet-btn.wallet-fallback { background: #000; color: #fff; border: 1px solid #5f6368; border-radius: 999px; padding: 12px 22px; font-weight: 700; font-size: 1rem; }
+.wallet-note { margin-top: 10px; }

@@ -10,8 +10,8 @@ const { createTestDb, applyMigration } = require('./helpers/db');
 const DIR = path.join(__dirname, '..', 'migrations');
 const files = fs.readdirSync(DIR).filter((f) => /^\d+_.+\.sql$/.test(f)).sort();
 
-test('migration files are numbered 001..008 with no gaps and no duplicates', () => {
-  assert.deepEqual(files, ['001_init.sql', '002_menu_structure.sql', '003_seed_menu.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql', '008_loyalty.sql']);
+test('migration files are numbered 001..009 with no gaps and no duplicates', () => {
+  assert.deepEqual(files, ['001_init.sql', '002_menu_structure.sql', '003_seed_menu.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql', '008_loyalty.sql', '009_google_wallet.sql']);
 });
 
 test('002, 003 and 004 contain no DROP TABLE/COLUMN, TRUNCATE or DELETE', () => {
@@ -142,4 +142,14 @@ test('008 is additive: only new loyalty tables and indexes; the ledger cannot go
   assert.match(sql, /CREATE UNIQUE INDEX loyalty_earn_once\s+ON loyalty_transactions \(order_id\)\s+WHERE type = 'earn'/);
   assert.match(sql, /CREATE UNIQUE INDEX loyalty_redeem_once/); assert.match(sql, /CREATE UNIQUE INDEX loyalty_refund_once/);
   assert.match(sql, /type\s+text NOT NULL CHECK \(type IN \('earn', 'redeem', 'adjust', 'refund'\)\)/);
+});
+
+test('009 is additive and holds no secrets: one table, one index, nothing existing is touched', () => {
+  const sql = fs.readFileSync(path.join(DIR, '009_google_wallet.sql'), 'utf8').replace(/--[^\n]*/g, '');
+  assert.ok(!/DELETE\s+FROM|TRUNCATE|DROP\s|^\s*UPDATE\b|^\s*INSERT\b|ALTER\s+TABLE/im.test(sql));
+  assert.deepEqual([...sql.matchAll(/^CREATE TABLE (\w+)/gim)].map((m) => m[1]), ['wallet_passes']);
+  assert.match(sql, /account_id\s+bigint NOT NULL UNIQUE REFERENCES loyalty_accounts\(id\)/);
+  for (const col of ['member_code', 'object_suffix', 'barcode_value']) assert.match(sql, new RegExp(`${col}\\s+text\\s+NOT NULL UNIQUE`));
+  assert.ok(!/phone|private_key|secret|password|token\b/i.test(sql.replace(/barcode_value|the phone number is never shown/gi, '')));          // no personal or secret column
+  const all = fs.readFileSync(path.join(DIR, '009_google_wallet.sql'), 'utf8'); assert.ok(!/BEGIN (RSA )?PRIVATE KEY/.test(all));
 });

@@ -22,11 +22,11 @@ const config = baseConfig;
 const PW = 'correct horse battery';
 let run = 0;
 
-async function boot({ db: given, migrations, recoveryKey = RECOVERY_KEY, hash = '' } = {}) {
+async function boot({ db: given, migrations, recoveryKey = RECOVERY_KEY, hash = '', wallet } = {}) {
   const config = { ...baseConfig, recoveryKey };
   const db = given || (migrations ? createTestDb({ migrations }) : await freshDb());
   const now = () => new Date('2026-11-02T05:00:00Z');   // fixed clock: Monday 07:00 in Beirut, so results never depend on when the tests run
-  const pub = createPublicRouter({ db, config, now }); const adm = createAdminRouter({ db, config, now });
+  const pub = createPublicRouter({ db, config, now, wallet }); const adm = createAdminRouter({ db, config, now, wallet });
   const jar = {};
   const calls = [];
   const slow = { upload: 0 };
@@ -569,4 +569,51 @@ test('before migration 008 the Loyalty tab explains that the database update is 
   await setupAndLogin(ctx);
   tab(ctx.root, 'loyalty').click(); await until(() => byId(ctx.root, 'loy-not-ready'));
   assert.ok(byId(ctx.root, 'loy-not-ready').textContent.includes('migration 008')); assert.equal(byId(ctx.root, 'loy-lookup'), undefined);
+});
+
+
+// ------------------------------------------------------------------------- Google Wallet box in the Loyalty tab
+test('Loyalty tab, Google Wallet box: status in plain words, settings saved, check connection, sync design (simulated Google)', async () => {
+  const { goodEnv, fakeGoogle } = require('./helpers/fake-google'); const { createWallet } = require('../server/lib/wallet/service'); const { freshDb, setSetting } = require('./helpers/fixtures');
+  const db = await freshDb(); const google = fakeGoogle(); const wallet = createWallet({ db, config: baseConfig, env: goodEnv, fetchImpl: google.fetch });
+  const ctx = await boot({ db, wallet }); const { root } = ctx; await setupAndLogin(ctx);
+  tab(root, 'loyalty').click(); await until(() => byId(root, 'wal-settings'));
+  await until(() => byId(root, 'wal-status').textContent.includes('الاعتمادات: مضبوطة'));
+  const status = () => byId(root, 'wal-status').textContent;
+  assert.ok(status().includes('wallet@moon-cafe-wallet.iam.gserviceaccount.com') && status().includes('3388000000023244414.mooncafe_loyalty'));
+  assert.ok(status().includes('الزر مخفي') && status().includes('برنامج الولاء متوقف'));                          // why customers do not see the button yet
+  assert.ok(!status().includes('PRIVATE KEY'));
+  const box = byId(root, 'wal-settings');
+  assert.equal(inputOf(box, 'اسم البرنامج بالإنجليزية').value, 'Moon Cafe Rewards'); assert.equal(inputOf(box, 'خط العرض (Latitude)').value, '33.622093'); assert.equal(inputOf(box, 'خط الطول (Longitude)').value, '35.410256');
+  assert.equal(inputOf(box, 'عنوان الموقع (https)').value, 'https://mooncafe-mdce.onrender.com');
+  const act = (name) => all(box, (n) => n.dataset && n.dataset.act === name)[0];
+  // wrong coordinates are refused on the spot
+  type(inputOf(box, 'خط العرض (Latitude)'), '95'); act('wal-save').click(); await flush(30);
+  assert.ok(box.textContent.includes('أدخل إحداثيات صحيحة'));
+  type(inputOf(box, 'خط العرض (Latitude)'), '33.622093');
+  // turn the programme on, switch Wallet on, save
+  await setSetting(db, 'loyalty', { enabled: true, earn_points: 1, per_lbp: 100000, require_verified_phone: true, rewards: [] });
+  all(box, (n) => n.tagName === 'INPUT' && n.getAttribute('type') === 'checkbox')[0].checked = true;
+  act('wal-save').click();
+  await until(() => byId(root, 'wal-status').textContent.includes('الزبائن يرون زر Google Wallet الآن'));
+  const stored = await (async () => { const v = (await db.query("SELECT value FROM settings WHERE key = 'wallet'")).rows[0].value; return typeof v === 'string' ? JSON.parse(v) : v; })();
+  assert.deepEqual([stored.google_enabled, stored.program_name_ar, stored.background_color, stored.latitude, stored.longitude, stored.nearby_enabled], [true, 'نقاط مون كافيه', '#FFC000', 33.622093, 35.410256, true]);
+  // check connection / sync design
+  act('wal-check').click(); await until(() => byId(root, 'wal-info').textContent.includes('الاتصال سليم'));
+  act('wal-sync').click(); await until(() => byId(root, 'wal-info').textContent.includes('تمت مزامنة تصميم البطاقة'));
+  assert.equal(google.classes.size, 1);
+  act('wal-check').click(); await until(() => byId(root, 'wal-info').textContent.includes('الـ Class موجود'));
+  google.mode.denied = true; act('wal-check').click(); await until(() => byId(root, 'wal-info').textContent.includes('Developer'));
+});
+
+test('Wallet box without credentials names exactly what is missing; managers do not see it at all', async () => {
+  const ctx = await boot(); const { root, db } = ctx; await setupAndLogin(ctx);
+  tab(root, 'loyalty').click(); await until(() => byId(root, 'wal-settings'));
+  await until(() => byId(root, 'wal-status').textContent.includes('الاعتمادات: غير مضبوطة'));
+  assert.ok(byId(root, 'wal-status').textContent.includes('GOOGLE_WALLET_ISSUER_ID غير موجود'));
+  all(byId(root, 'wal-settings'), (n) => n.dataset && n.dataset.act === 'wal-check')[0].click();
+  await until(() => byId(root, 'wal-info').textContent.includes('غير مضبوطة في Render'));
+  await users.createUser(db, await bossOf(db), { full_name: 'Mona Manager', username: 'mona', role: 'manager', password: PW });
+  await signIn(root, 'mona'); tab(root, 'loyalty').click(); await until(() => byId(root, 'loy-lookup'));
+  assert.equal(byId(root, 'wal-settings'), undefined);
 });
