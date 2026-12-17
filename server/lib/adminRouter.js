@@ -165,12 +165,24 @@ function createAdminRouter({ db, config, now = () => new Date(), wallet }) {
   }));
   // ---- Google Wallet (Super Admin only). Facts only: no credential value is ever returned.
   router.get('/wallet/status', need('settings.manage'), wrap(async (req, res) => res.json(await walletSvc.status())));
-  router.post('/wallet/check', need('settings.manage'), wrap(async (req, res) => res.json(await walletSvc.checkConnection())));
+  router.post('/wallet/check', need('settings.manage'), wrap(async (req, res) => {
+    console.log(`[wallet] admin ${req.admin.id} requested "check connection"`);
+    res.set('Cache-Control', 'no-store');
+    res.json(await walletSvc.checkConnection());
+  }));
+  // The answer to these two actions is always HTTP 200 with {ok, ...}: a failure at Google is a RESULT to show, not a server crash,
+  // and proxies in front of the site cannot replace it with their own error page.
   router.post('/wallet/sync-class', need('settings.manage'), wrap(async (req, res) => {
-    if (!(await schema()).wallet) throw httpError(503, 'not_ready');
-    try { res.json(await walletSvc.syncClass()); } catch (e) { console.error('[wallet] class sync failed:', String(e.message).slice(0, 200)); res.status(502).json({ error: 'wallet_failed', message: String(e.message).slice(0, 200) }); }
+    console.log(`[wallet] admin ${req.admin.id} requested "sync card design"`);
+    res.set('Cache-Control', 'no-store');
+    try { res.json(await walletSvc.syncClass()); } catch (e) {
+      const message = String(e.message || e).replace(/\s+/g, ' ').slice(0, 300);
+      console.error(`[wallet] card design sync failed (HTTP ${e.status || 0}, ${e.code || 'error'}): ${message}`);
+      res.json({ ok: false, error: e.code === 'not_configured' ? 'not_configured' : 'wallet_failed', http_status: e.status || 0, code: e.code || 'error', message });
+    }
   }));
   router.post('/wallet/refresh-all', need('settings.manage'), wrap(async (req, res) => {
+    console.log(`[wallet] admin ${req.admin.id} requested "refresh all cards"`);
     if (!(await schema()).wallet) throw httpError(503, 'not_ready');
     await walletSvc.markAllDirty(); res.json({ ok: true });
   }));

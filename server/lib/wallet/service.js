@@ -64,7 +64,15 @@ function createWallet({ db, config, env = process.env, fetchImpl, clock = () => 
     await g().upsertClass(card.buildClass({ wallet, creds: credentials, base, logoUrl }));
     classReady = true;
   }
-  async function syncClass() { classReady = false; await ensureClass(); return { ok: true }; }
+  async function syncClass() {
+    if (!credentials.configured) throw new WalletError(0, 'not_configured', `Google Wallet credentials are not configured (${credentials.problem})`);
+    classReady = false;
+    const { wallet, base, logoUrl } = await context();
+    const result = await g().upsertClass(card.buildClass({ wallet, creds: credentials, base, logoUrl }));
+    classReady = true;
+    console.log(`[wallet] card design synced with Google (${result})`);
+    return { ok: true, result };
+  }
 
   // ---- the "Add to Google Wallet" link for the owner of an order
   async function saveLink(token) {
@@ -133,15 +141,30 @@ function createWallet({ db, config, env = process.env, fetchImpl, clock = () => 
     return out;
   }
 
+  // A real round trip to Google, step by step. The answer always says which step failed, with Google's own HTTP status and message.
   async function checkConnection() {
-    if (!credentials.configured) return { ok: false, state: 'no_credentials', problem: credentials.problem };
+    const out = (o) => {
+      console.log(`[wallet] check connection: ${o.state}${o.http_status ? ` (HTTP ${o.http_status})` : ''}${o.google_message ? ` - ${o.google_message}` : o.problem ? ` - ${o.problem}` : o.message ? ` - ${o.message}` : ''}`);
+      return o;
+    };
+    const googleMessage = (r) => String((r.body && r.body.error && r.body.error.message) || '').slice(0, 200);
+    if (!credentials.configured) return out({ ok: false, state: 'no_credentials', problem: credentials.problem, steps: { key: false, issuer: null, class: null } });
+    const steps = { key: false, issuer: null, class: null };
     try {
-      const r = await g().getClass(credentials.classId);
-      if (r.status === 200) return { ok: true, state: 'class_exists' };
-      if (r.status === 404) return { ok: true, state: 'class_missing' };                      // credentials work; the class is created on the first sync
-      if (r.status === 401 || r.status === 403) return { ok: false, state: 'not_allowed', message: 'Google accepted the key but refused access: check that the service account was invited with the Developer role in the Pay & Wallet Console.' };
-      return { ok: false, state: 'google_error', message: `Google answered ${r.status}` };
-    } catch (e) { return { ok: false, state: e.code === 'token_failed' ? 'token_failed' : 'error', message: clean(e) }; }
+      const issuer = await g().listClasses(credentials.issuerId);                                   // step 1 gets the access token (proves the key), step 2 is the first API call
+      steps.key = true;
+      if (issuer.status === 401 || issuer.status === 403) return out({ ok: false, state: 'not_allowed', http_status: issuer.status, google_message: googleMessage(issuer), steps });
+      if (issuer.status === 200) steps.issuer = true;
+      else if (issuer.status >= 500 || issuer.status === 400) return out({ ok: false, state: 'google_error', http_status: issuer.status, google_message: googleMessage(issuer), steps });
+      const cls = await g().getClass(credentials.classId);
+      if (cls.status === 200) { steps.class = true; return out({ ok: true, state: 'class_exists', http_status: 200, steps }); }
+      if (cls.status === 404) { steps.class = false; return out({ ok: true, state: 'class_missing', http_status: 404, steps }); }            // credentials work; the class is created on the first sync
+      if (cls.status === 401 || cls.status === 403) return out({ ok: false, state: 'not_allowed', http_status: cls.status, google_message: googleMessage(cls), steps });
+      return out({ ok: false, state: 'google_error', http_status: cls.status, google_message: googleMessage(cls), steps });
+    } catch (e) {
+      if (e.code === 'token_failed') return out({ ok: false, state: 'token_failed', http_status: e.status || 0, message: clean(e), steps });
+      return out({ ok: false, state: 'error', message: clean(e), steps });                           // e.g. the server could not reach Google at all
+    }
   }
 
   return { schema, available, accountForKey, walletKey, ensurePass, saveLink, syncPass, syncDirty, markAllDirty, syncClass, status, checkConnection, credentials: publicSummary(credentials) };

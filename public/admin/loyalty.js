@@ -113,9 +113,33 @@ function walletBox() {
   const site = fields.text(t('wal_site'), cfg.site_url, { max: 200, dir: 'ltr' });
   const lat = fields.number(t('wal_lat'), cfg.latitude, { step: 'any' }); const lng = fields.number(t('wal_lng'), cfg.longitude, { step: 'any' });
   const nearby = fields.bool(t('wal_nearby'), cfg.nearby_enabled); const showName = fields.bool(t('wal_show_name'), cfg.show_name);
-  const msg = h('div', { class: 'err', role: 'alert' }); const info = h('div', { class: 'notice info', id: 'wal-info', style: { display: 'none' } });
+  const msg = h('div', { class: 'err', role: 'alert' });
   const statusEl = h('div', { id: 'wal-status', class: 'box' });
-  const say = (text) => { info.style.display = ''; info.textContent = text; };
+  // The answer to the three action buttons appears RIGHT UNDER them (the box is long: a message at the top would never be seen on a phone).
+  const result = h('div', { class: 'wal-result', id: 'wal-info', role: 'status', 'aria-live': 'polite', style: { display: 'none' } });
+  function show(kind, title, lines = []) {
+    result.className = `wal-result ${kind}`; result.style.display = '';
+    clear(result, h('b', { class: 'wal-result-title' }, title), lines.filter(Boolean).map((l) => h('div', { class: 'wal-result-line' }, l)));
+    if (result.scrollIntoView) result.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  const detail = (r) => [r.http_status ? `HTTP ${r.http_status}` : '', r.google_message || r.message || ''].filter(Boolean).join(' — ');
+  // what went wrong when OUR server (not Google) did not answer properly: the real HTTP status and message, never a vague sentence
+  function failureLines(e) {
+    const status = e && e.status; const body = (e && e.body) || {};
+    if (!status) return [t('wal_net_error')];
+    if (status === 401) return [t('wal_session'), 'HTTP 401'];
+    if (status === 403) return [t('wal_forbidden'), 'HTTP 403'];
+    return [`HTTP ${status}${body.error ? ` — ${body.error}` : ''}`, body.message || ''];
+  }
+  const actionButtons = [];
+  const action = (name, label, working, fn, cls = 'btn small ghost') => {
+    const b = h('button', { class: cls, type: 'button', dataset: { act: name }, onClick: async () => {
+      actionButtons.forEach((x) => { x.disabled = true; }); show('busy', working);
+      try { await fn(); } catch (e) { console.error(`[wallet] ${name} failed:`, e); show('bad', t('wal_action_failed'), failureLines(e)); }
+      finally { actionButtons.forEach((x) => { x.disabled = false; }); await loadStatus(); }
+    } }, label);
+    actionButtons.push(b); return b;
+  };
 
   async function loadStatus() {
     try {
@@ -132,22 +156,34 @@ function walletBox() {
           s.recent_error ? h('li', { class: 'err' }, `${t('wal_last_error')}: ${s.recent_error}`) : null));
     } catch (e) { clear(statusEl, h('p', { class: 'err' }, errorText(e))); }
   }
-  const run = (fn) => async () => { msg.textContent = ''; try { await fn(); } catch (e) { msg.textContent = errorText(e); } finally { await loadStatus(); } };
-  const save = run(async () => {
+  const save = async () => {
+    msg.textContent = '';
+    try {
     const problem = imageProblem(logo); if (problem) { msg.textContent = problem; return; }
     const la = lat.get(); const lo = lng.get();
     if (la === null || lo === null || la < -90 || la > 90 || lo < -180 || lo > 180) { msg.textContent = t('wal_err_coords'); return; }
     const body = { google_enabled: enabled.get(), program_name_en: nameEn.get().trim(), program_name_ar: nameAr.get().trim(), background_color: color.get().toUpperCase(), logo_image_id: logo.get(), site_url: site.get().trim().replace(/\/+$/, ''), latitude: la, longitude: lo, nearby_enabled: nearby.get(), show_name: showName.get() };
     const res = await call('/settings/wallet', { method: 'PUT', body }); state.data.settings.wallet = res.value; toast(t('saved'));
-  });
+    } catch (e) { msg.textContent = errorText(e); } finally { await loadStatus(); }
+  };
   loadStatus();
-  return h('section', { class: 'box', id: 'wal-settings' }, h('h3', null, t('wal_title')), statusEl, info,
+  return h('section', { class: 'box', id: 'wal-settings' }, h('h3', null, t('wal_title')), statusEl,
     enabled.el, nameEn.el, nameAr.el, color.el, logo.el, site.el, h('div', { class: 'grid2' }, lat.el, lng.el), nearby.el, h('p', { class: 'hint' }, t('wal_nearby_hint')), showName.el, msg,
     h('button', { class: 'btn', type: 'button', dataset: { act: 'wal-save' }, onClick: save }, t('wal_save')),
     h('div', { class: 'chips', style: { marginTop: '10px' } },
-      h('button', { class: 'btn small ghost', type: 'button', dataset: { act: 'wal-check' }, onClick: run(async () => { const r = await call('/wallet/check', { method: 'POST' }); say(t('wal_checks')[r.state] || r.message || r.state); }) }, t('wal_check')),
-      h('button', { class: 'btn small ghost', type: 'button', dataset: { act: 'wal-sync' }, onClick: run(async () => { await call('/wallet/sync-class', { method: 'POST' }); say(t('wal_synced')); }) }, t('wal_sync_class')),
-      h('button', { class: 'btn small ghost', type: 'button', dataset: { act: 'wal-refresh' }, onClick: run(async () => { await call('/wallet/refresh-all', { method: 'POST' }); say(t('wal_refreshed')); }) }, t('wal_refresh_all'))));
+      action('wal-check', t('wal_check'), t('wal_check_working'), async () => {
+        const r = await call('/wallet/check', { method: 'POST' });
+        const steps = r.steps ? [r.steps.key ? '✓' : '✗', t('wal_step_key'), ' · ', r.steps.issuer === null ? '–' : r.steps.issuer ? '✓' : '✗', t('wal_step_issuer'), ' · ', r.steps.class === null ? '–' : r.steps.class ? '✓' : '○', t('wal_step_class')].join(' ').replace(/ · /g, ' · ') : '';
+        if (r.ok) show('ok', t('wal_connected'), [t('wal_checks')[r.state] || r.state, steps]);
+        else show('bad', t('wal_not_connected'), [t('wal_checks')[r.state] || r.message || r.state, r.problem ? (t('wal_problems')[r.problem] || r.problem) : '', detail(r), steps]);
+      }),
+      action('wal-sync', t('wal_sync_class'), t('wal_sync_working'), async () => {
+        const r = await call('/wallet/sync-class', { method: 'POST' });
+        if (r.ok) show('ok', t('wal_synced'), [r.result === 'created' ? t('wal_class_created') : t('wal_class_updated')]);
+        else show('bad', t('wal_sync_failed'), [r.error === 'not_configured' ? t('wal_checks').no_credentials : '', detail(r)]);
+      }),
+      action('wal-refresh', t('wal_refresh_all'), t('wal_refresh_working'), async () => { await call('/wallet/refresh-all', { method: 'POST' }); show('ok', t('wal_refreshed')); })),
+    result);
 }
 
 export function renderLoyalty(container) {

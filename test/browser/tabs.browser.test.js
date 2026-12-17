@@ -7,7 +7,7 @@ const fs = require('fs');
 const { startSite } = require('./site-server');
 
 let playwright = null;
-for (const p of ['playwright', '/home/claude/.npm-global/lib/node_modules/playwright']) { try { playwright = require(p); break; } catch (_) { /* try next */ } }
+for (const p of ['playwright', '/opt/npm-tools/node_modules/playwright', '/home/claude/.npm-global/lib/node_modules/playwright']) { try { playwright = require(p); break; } catch (_) { /* try next */ } }
 const chromePath = ['/opt/pw-browsers/chromium-1243/chrome-linux64/chrome', process.env.CHROME_PATH].find((p) => p && fs.existsSync(p));
 const skip = !playwright || (!chromePath && !process.env.PLAYWRIGHT_BROWSERS_PATH) ? 'Playwright/Chromium not available here' : false;
 

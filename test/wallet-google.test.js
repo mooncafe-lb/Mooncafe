@@ -269,7 +269,7 @@ test('the card opens "My points" with a view-only key: it shows the points and c
   assert.equal((await w.account()).points_balance, 6); assert.equal((await w.db.query('SELECT count(*) AS n FROM loyalty_redemptions')).rows[0].n, 0);
   // forged or damaged keys show nothing
   const good = keyOf(0); const [suffix, mac] = good.split('.');
-  for (const bad of [`${suffix}.${'A'.repeat(32)}`, `${suffix}.${mac.slice(0, 31)}x`, `${keyOf(1).split('.')[0]}.${mac}`, suffix, mac, '', `${suffix}.${mac}.extra`, 'x.y']) {
+  for (const bad of [`${suffix}.${'A'.repeat(32)}`, `${suffix}.${mac.slice(0, 31)}${mac.endsWith('x') ? 'y' : 'x'}`, `${keyOf(1).split('.')[0]}.${mac}`, suffix, mac, '', `${suffix}.${mac}.extra`, 'x.y']) {
     const r = await dispatch(w.pub, { method: 'POST', url: '/loyalty/me', body: { wallet_key: bad } }); assert.equal(r.statusCode, 404, bad);
   }
 });
@@ -295,17 +295,17 @@ test('dashboard: status shows facts only; only a Super Admin can see or use the 
 
 test('dashboard: "check connection" explains what is wrong; "sync design" and "refresh all" work', async (t) => {
   const w = await world(); t.after(() => cleanup(w));
-  assert.deepEqual((await w.owner('POST', '/wallet/check')).body, { ok: true, state: 'class_missing' });          // keys work, the class does not exist yet
+  assert.deepEqual((await w.owner('POST', '/wallet/check')).body, { ok: true, state: 'class_missing', http_status: 404, steps: { key: true, issuer: true, class: false } });   // keys work, the class does not exist yet
   assert.equal((await w.owner('POST', '/wallet/sync-class')).statusCode, 200); assert.equal(w.google.classes.size, 1);
-  assert.deepEqual((await w.owner('POST', '/wallet/check')).body, { ok: true, state: 'class_exists' });
+  assert.deepEqual((await w.owner('POST', '/wallet/check')).body, { ok: true, state: 'class_exists', http_status: 200, steps: { key: true, issuer: true, class: true } });
   w.google.mode.denied = true; const denied = (await w.owner('POST', '/wallet/check')).body;
-  assert.deepEqual([denied.ok, denied.state], [false, 'not_allowed']); assert.match(denied.message, /Developer role/);
+  assert.deepEqual([denied.ok, denied.state, denied.http_status, denied.google_message], [false, 'not_allowed', 403, 'The caller does not have permission']);      // Google's own status and words
   w.google.mode.denied = false;
   const rejected = await world(); t.after(() => cleanup(rejected));                                              // a key Google does not accept at all
   rejected.google.mode.tokenFail = true;
   assert.equal((await rejected.owner('POST', '/wallet/check')).body.state, 'token_failed');
   const none = await world({ env: {} }); t.after(() => cleanup(none));
-  assert.deepEqual((await none.owner('POST', '/wallet/check')).body, { ok: false, state: 'no_credentials', problem: 'missing_issuer_id' });
+  assert.deepEqual((await none.owner('POST', '/wallet/check')).body, { ok: false, state: 'no_credentials', problem: 'missing_issuer_id', steps: { key: false, issuer: null, class: null } });
   // changing the programme name / location / Nearby switch reaches Google when the design is synced
   assert.equal((await w.owner('PUT', '/settings/wallet', { ...WALLET_ON, program_name_en: 'Moon Rewards', nearby_enabled: false })).statusCode, 200);
   await w.owner('POST', '/wallet/sync-class');
@@ -354,8 +354,32 @@ test('the site address from PUBLIC_BASE_URL (when set) wins over the dashboard s
 test('no secret value exists anywhere in the project files', () => {
   const fs = require('fs'); const root = path.join(__dirname, '..');
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.name === 'node_modules' || e.name === '.git' ? [] : e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-  const FAKE_TEST_EMAIL = 'wallet@moon-cafe-wallet.iam.gserviceaccount.com';          // the throw-away account used by the simulated Google in the tests
+  const FAKE_TEST_EMAILS = ['wallet@moon-cafe-wallet.iam.gserviceaccount.com', 'moon-cafe-wallet-service@moon-cafe-wallet.iam.gserviceaccount.com'];          // throw-away addresses used by the simulated Google in the tests
   const files = walk(root).filter((f) => /\.(js|json|md|sql|yaml|yml|html|css|txt|example)$/.test(f) && !f.endsWith('wallet-google.test.js') && !f.endsWith('fake-google.js'));
-  const hits = files.filter((f) => { const text = fs.readFileSync(f, 'utf8'); return /BEGIN (RSA |EC )?PRIVATE KEY|"private_key"\s*:\s*"-----/.test(text) || (text.match(/[\w.-]+@[\w.-]+\.iam\.gserviceaccount\.com/g) || []).some((e) => e !== FAKE_TEST_EMAIL); });
+  const hits = files.filter((f) => { const text = fs.readFileSync(f, 'utf8'); return /BEGIN (RSA |EC )?PRIVATE KEY|"private_key"\s*:\s*"-----/.test(text) || (text.match(/[\w.-]+@[\w.-]+\.iam\.gserviceaccount\.com/g) || []).some((e) => !FAKE_TEST_EMAILS.includes(e)); });
   assert.deepEqual(hits.map((f) => path.relative(root, f)), []);
+});
+
+
+test('the dashboard actions are logged (admin id only), never with secrets, and Google failures come back as a clear result with the real HTTP status', async (t) => {
+  const w = await world(); t.after(() => cleanup(w));
+  const lines = []; const log = console.log; const err = console.error; console.log = (...a) => lines.push(a.join(' ')); console.error = (...a) => lines.push(a.join(' '));
+  try {
+    await w.owner('POST', '/wallet/check');                                                                     // class does not exist yet
+    w.google.mode.denied = true; const denied = await w.owner('POST', '/wallet/check'); w.google.mode.denied = false;
+    assert.deepEqual([denied.statusCode, denied.body.ok, denied.body.state, denied.body.http_status], [200, false, 'not_allowed', 403]);
+    // Google refuses the class (for example a bad logo address): the answer is a RESULT with Google's status and message, not a crash
+    w.google.mode.fail = 400; const sync = await w.owner('POST', '/wallet/sync-class'); w.google.mode.fail = null;
+    assert.equal(sync.statusCode, 200); assert.deepEqual([sync.body.ok, sync.body.error, sync.body.http_status, sync.body.code], [false, 'wallet_failed', 400, 'google_error']);
+    assert.match(sync.body.message, /Creating the class failed \(400\): Backend error/);
+    const good = await w.owner('POST', '/wallet/sync-class'); assert.deepEqual([good.body.ok, good.body.result], [true, 'created']);
+    await w.owner('POST', '/wallet/refresh-all');
+    const none = await world({ env: {} }); t.after(() => cleanup(none));
+    const ns = await none.owner('POST', '/wallet/sync-class'); assert.deepEqual([ns.statusCode, ns.body.ok, ns.body.error], [200, false, 'not_configured']); assert.match(ns.body.message, /missing_issuer_id/);
+  } finally { console.log = log; console.error = err; }
+  const text = lines.join('\n');
+  assert.match(text, /\[wallet\] admin 1 requested "check connection"/); assert.match(text, /\[wallet\] check connection: class_missing \(HTTP 404\)/);
+  assert.match(text, /\[wallet\] check connection: not_allowed \(HTTP 403\) - The caller does not have permission/);
+  assert.match(text, /requested "sync card design"/); assert.match(text, /card design sync failed \(HTTP 400, google_error\)/); assert.match(text, /card design synced with Google \(created\)/); assert.match(text, /requested "refresh all cards"/);
+  for (const secret of ['PRIVATE KEY', testPrivatePem.slice(40, 80), 'test-access-token', 'private_key', 'owner@moon.cafe']) assert.ok(!text.includes(secret), `logged: ${secret}`);
 });

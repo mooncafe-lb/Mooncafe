@@ -44,6 +44,8 @@ function createGoogleClient({ creds, fetchImpl = globalThis.fetch, now = () => D
 
   return {
     getClass: (id) => request('GET', `/loyaltyClass/${enc(id)}`),
+    // read-only: answers 200 only when the service account may use this issuer (403 when it was not invited / wrong role)
+    listClasses: (issuerId) => request('GET', `/loyaltyClass?issuerId=${enc(issuerId)}`),
     // the class describes the programme (name, logo, colour, locations): replace it as a whole
     async upsertClass(cls) {
       const cur = await request('GET', `/loyaltyClass/${enc(cls.id)}`);

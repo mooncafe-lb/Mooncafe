@@ -22,3 +22,13 @@ select.input { appearance: auto; }
 .staff-card.off { opacity: .6; } .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-block: 10px; text-align: center; } .stats .n { display: block; font-size: 1.5rem; color: var(--primary); }
 .log { list-style: none; padding: 0; margin: 0; } .log-row { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: .92rem; } .log-row time { color: var(--primary); font-weight: 700; direction: ltr; display: inline-block; }
 .responsible.on { color: var(--primary); } .st-ready { background: #2a3a00; } .st-out_for_delivery { background: #3a2a00; }
+
+/* Google Wallet box: long texts (service-account address, class id, Google messages) must wrap, never widen the page on a phone */
+#wal-settings { overflow-wrap: anywhere; word-break: break-word; }
+#wal-settings, #wal-settings * { min-width: 0; }
+.wal-list { margin: 0; padding-inline-start: 18px; } .wal-list li { margin-block: 4px; }
+.wal-result { margin-top: 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid #555; }
+.wal-result.ok { border-color: #4cc38a; } .wal-result.bad { border-color: #FF8A78; } .wal-result.busy { opacity: .85; }
+.wal-result-title { display: block; margin-bottom: 4px; } .wal-result-line { font-size: .9rem; }
+/* the "choose a file" control has a built-in minimum width: on a phone it must shrink to its box instead of widening the page */
+.field input[type=file], #wal-settings input[type=file] { max-width: 100%; width: 100%; }

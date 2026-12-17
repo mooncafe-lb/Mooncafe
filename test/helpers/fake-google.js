@@ -20,6 +20,7 @@ function fakeGoogle() {
     if (isToken) return g.mode.tokenFail ? out(400, { error: 'invalid_grant' }) : out(200, { access_token: 'test-access-token', expires_in: 3600 });
     if (g.mode.denied) return out(403, { error: { message: 'The caller does not have permission' } });
     if (g.mode.fail && method !== 'GET') return out(g.mode.fail, { error: { message: 'Backend error' } });
+    if (method === 'GET' && u.pathname.endsWith('/loyaltyClass') && u.searchParams.has('issuerId')) return out(200, { resources: [...g.classes.values()] });
     const m = u.pathname.match(/\/walletobjects\/v1\/(loyaltyClass|loyaltyObject)(?:\/(.+))?$/);
     const store = m[1] === 'loyaltyClass' ? g.classes : g.objects; const id = m[2] && decodeURIComponent(m[2]);
     if (method === 'GET') return store.has(id) ? out(200, store.get(id)) : out(404, { error: { message: 'Resource not found' } });
