@@ -1,0 +1,12 @@
+-- 010 PRE-FLIGHT CHECK. READ ONLY (SELECT statements only). NOT a migration: it is stored as .txt on purpose so that the migration runner never executes it.
+-- Run it in the Render database shell (psql) BEFORE applying 010. Every number below must be 0.
+-- If any is not 0, do not apply 010: send me the result and I will propose a normalisation rule (no data is ever edited without your approval).
+
+SELECT 'orders whose phone is not in E.164 form (+ and 9 to 15 digits)' AS check_name, count(*) AS must_be_zero
+FROM orders WHERE phone !~ '^\+[0-9]{9,15}$';
+
+SELECT 'loyalty accounts whose phone is not in E.164 form' AS check_name, count(*) AS must_be_zero
+FROM loyalty_accounts WHERE phone !~ '^\+[0-9]{9,15}$';
+
+-- Informational (not required to be 0): how many distinct customers the directory will contain
+SELECT count(*) AS customers_in_the_future_directory FROM (SELECT phone FROM orders UNION SELECT phone FROM loyalty_accounts) k;

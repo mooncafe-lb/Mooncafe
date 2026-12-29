@@ -26,8 +26,8 @@ Stack: Node 20+, Express, PostgreSQL (Render). No build step. Start: `npm start`
 
 Migrations: `001` base schema, `002` menu structure, `003` menu seed (34 products, Coffee unpriced),
 `004` admin sessions, `005` staff accounts, order assignment and activity log, `006` daily order numbers,
-private tracking links and customer rating, `007` dashboard password-reset tokens, the order's local time column and a guard that keeps a daily number unchangeable, `008` loyalty program (accounts, points ledger, redemptions), `009` Google Wallet cards (one table). Never edit an applied migration: add a new numbered file.
-All of 002-009 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is applied the shop keeps working exactly as before
+private tracking links and customer rating, `007` dashboard password-reset tokens, the order's local time column and a guard that keeps a daily number unchangeable, `008` loyalty program (accounts, points ledger, redemptions), `009` Google Wallet cards (one table), `010` marketing phase 1 (customer-directory view, consent ledger, simulated campaigns). Never edit an applied migration: add a new numbered file.
+All of 002-010 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is applied the shop keeps working exactly as before
 (old order reference, no tracking link); the tracking features switch on by themselves once 006 is applied.
 
 ## First run
@@ -70,6 +70,12 @@ All of 002-009 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is appl
 * **Dashboard:** search by phone number, balance and full history, manual add/deduct (a reason is required and the staff member is recorded),
   confirm number, hand over or cancel a pending reward (cancelling returns the points once). Roles: Super Admin everything incl. the rules;
   Manager customers and rewards; Staff nothing.
+
+## Marketing & customer directory (Phase 1: simulation only)
+
+Admin → Marketing: a read-only customer directory (a database view over orders + loyalty), an append-only consent ledger, segments, and SIMULATED
+campaigns. It cannot send anything (no WhatsApp/Meta/network code exists in `server/lib/marketing/`). Needs migration 010. Full description, the manual
+consent procedure and the migration steps: **MARKETING_SETUP.md**.
 
 ## Google Wallet card (Google only)
 

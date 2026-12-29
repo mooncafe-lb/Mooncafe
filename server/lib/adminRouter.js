@@ -11,6 +11,7 @@ const staff = require('./staff');
 const reset = require('./passwordReset');
 const loyalty = require('./loyalty');
 const { walletFor } = require('./wallet/worker');
+const { marketingFor } = require('./marketing/worker');
 const { can } = require('./permissions');
 
 const toId = (v) => {
@@ -19,8 +20,9 @@ const toId = (v) => {
   return n;
 };
 
-function createAdminRouter({ db, config, now = () => new Date(), wallet }) {
+function createAdminRouter({ db, config, now = () => new Date(), wallet, marketing }) {
   const walletSvc = wallet || walletFor(db, config);
+  const marketingSvc = marketing || marketingFor(db);
   const express = require('express');
   const router = express.Router();
   const schema = createSchemaChecker(db);
@@ -96,7 +98,7 @@ function createAdminRouter({ db, config, now = () => new Date(), wallet }) {
   // ---- everything below needs a valid admin session
   router.use(needReady, guard);
 
-  router.get('/bootstrap', wrap(async (req, res) => { const { tracking } = await schema(); res.json(await svc.bootstrap(db, req.admin, { tracking, loyalty: (await schema()).loyalty })); }));
+  router.get('/bootstrap', wrap(async (req, res) => { const { tracking } = await schema(); res.json(await svc.bootstrap(db, req.admin, { tracking, loyalty: (await schema()).loyalty, marketing: (await schema()).marketing })); }));
 
   router.post('/categories/reorder', need('menu.manage'), wrap(async (req, res) => { await svc.reorder(db, 'categories', req.body); res.json({ ok: true }); }));
   router.post('/categories', need('menu.manage'), wrap(async (req, res) => res.status(201).json(await svc.createCategory(db, req.body))));
@@ -112,6 +114,7 @@ function createAdminRouter({ db, config, now = () => new Date(), wallet }) {
   router.delete('/products/:id', need('menu.manage'), wrap(async (req, res) => { await svc.deleteProduct(db, toId(req.params.id)); res.json({ ok: true }); }));
 
   router.put('/settings/:key', need('settings.manage'), wrap(async (req, res) => {
+    if (req.params.key === 'marketing') throw httpError(400, 'use_marketing_settings');          // marketing settings are changed through the audited marketing route
     const saved = await settingsLib.save(db, req.params.key, req.body);
     res.json({ ok: true, value: saved });
   }));
@@ -163,6 +166,30 @@ function createAdminRouter({ db, config, now = () => new Date(), wallet }) {
     if (!['fulfill', 'cancel'].includes(req.params.action)) throw httpError(404, 'not_found');
     await loyalty.handleRedemption(db, toId(req.params.id), req.params.action, req.admin); res.json({ ok: true });
   }));
+  // ---- Marketing, PHASE 1: customer directory, consent ledger, segments, SIMULATED campaigns. Nothing here can send a real message.
+  //      Super Admin: everything. Manager: view the directory/segments/reports + record an opt-out. Staff: nothing.
+  const needMarketing = wrap(async (req, res, next) => ((await schema()).marketing ? next() : res.status(503).json({ error: 'not_ready', marketing: false })));
+  const mk = (perm, handler, { ready = true } = {}) => [need(perm), ...(ready ? [needMarketing] : []), wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); await handler(req, res); })];
+  router.get('/marketing/status', ...mk('marketing.view', async (req, res) => {
+    const s = await schema();
+    res.json({ ready: s.marketing, simulated: true, settings: s.marketing ? await marketingSvc.settings() : null });
+  }, { ready: false }));
+  router.get('/marketing/segments', ...mk('marketing.view', async (req, res) => res.json({ simulated: true, segments: await marketingSvc.segmentCounts() })));
+  router.post('/marketing/customers/list', ...mk('marketing.view', async (req, res) => res.json(await marketingSvc.listCustomers(req.body || {}))));     // POST: a phone number typed in the search box never goes into a URL
+  router.get('/marketing/customers/:ref', ...mk('marketing.view', async (req, res) => res.json(await marketingSvc.customerCard(req.params.ref))));
+  router.post('/marketing/consents', ...mk('marketing.optout', async (req, res) => res.status(201).json(await marketingSvc.recordConsent(req.body, req.admin))));
+  router.get('/marketing/consents/verify', ...mk('marketing.manage', async (req, res) => res.json(await marketingSvc.verifyConsentChain(req.admin))));
+  router.get('/marketing/campaigns', ...mk('marketing.view', async (req, res) => res.json({ simulated: true, campaigns: await marketingSvc.campaigns.list() })));
+  router.get('/marketing/campaigns/:id', ...mk('marketing.view', async (req, res) => res.json(await marketingSvc.campaigns.get(toId(req.params.id), req.query.page))));
+  router.post('/marketing/campaigns', ...mk('marketing.manage', async (req, res) => res.status(201).json({ id: await marketingSvc.campaigns.create(req.body, req.admin) })));
+  router.put('/marketing/campaigns/:id', ...mk('marketing.manage', async (req, res) => { await marketingSvc.campaigns.update(toId(req.params.id), req.body, req.admin); res.json({ ok: true }); }));
+  router.post('/marketing/preview', ...mk('marketing.manage', async (req, res) => res.json(await marketingSvc.campaigns.preview(req.body))));
+  router.post('/marketing/campaigns/:id/confirm', ...mk('marketing.manage', async (req, res) => res.json(await marketingSvc.campaigns.confirm(toId(req.params.id), req.body, req.admin))));
+  router.post('/marketing/campaigns/:id/cancel', ...mk('marketing.manage', async (req, res) => { await marketingSvc.campaigns.cancel(toId(req.params.id), req.admin); res.json({ ok: true }); }));
+  router.get('/marketing/settings', ...mk('marketing.view', async (req, res) => res.json({ settings: await marketingSvc.settings() })));
+  router.put('/marketing/settings', ...mk('marketing.manage', async (req, res) => res.json({ settings: await marketingSvc.saveSettings(req.body, req.admin) })));
+  router.get('/marketing/audit', ...mk('marketing.manage', async (req, res) => res.json({ audit: await marketingSvc.audit(100) })));
+
   // ---- Google Wallet (Super Admin only). Facts only: no credential value is ever returned.
   router.get('/wallet/status', need('settings.manage'), wrap(async (req, res) => res.json(await walletSvc.status())));
   router.post('/wallet/check', need('settings.manage'), wrap(async (req, res) => {

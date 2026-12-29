@@ -24,7 +24,7 @@ async function applyBranding() {
     const s = await api('/api/store'); const style = document.documentElement.style; const b = s.branding;
     style.setProperty('--primary', b.primary_color); style.setProperty('--bg', b.page_background); style.setProperty('--surface', b.surface_color);
     style.setProperty('--on-dark', b.text_on_dark); style.setProperty('--on-primary', b.text_on_primary);
-    state.walletGoogle = !!(s.wallet && s.wallet.google);
+    state.walletGoogle = !!(s.wallet && s.wallet.google); state.whatsapp = s.whatsapp_number || '';
     i18n.setCurrency({ ar: s.content.currency_ar, en: s.content.currency_en }); i18n.setOverrides(s.content.overrides); render();
   } catch (_) { /* the default colours are the brand colours already */ }
 }
@@ -87,6 +87,8 @@ function view(d) {
     mine.length ? h('section', { class: 'card-t', id: 'loy-redemptions' }, h('h3', { style: { marginTop: 0 } }, t('loy_my_redemptions')),
       mine.map((r) => h('div', { class: 'loy-row' }, h('div', null, h('b', { dir: 'ltr' }, r.code), h('small', null, `${rname(r.reward)} · ${t(`loy_status_${r.status}`)}`)), h('small', { dir: 'ltr' }, when(r.at))))) : null,
     state.walletGoogle && state.token && d.can_redeem !== false ? h('section', { class: 'card-t' }, googleWalletButton({ api, t, getToken: () => state.token, onError: (m) => { state.error = m; render(); } })) : null,
+    // optional subscription to offers: it only opens a WhatsApp chat with the word typed in. NOTHING is recorded by this page or by tapping the link.
+    state.whatsapp ? h('section', { class: 'card-t', id: 'loy-offers' }, h('h3', null, t('loy_offers_title')), h('p', { class: 'loy-note' }, t('loy_offers_text')), h('a', { class: 'btn', id: 'loy-offers-link', href: `https://wa.me/${state.whatsapp}?text=${encodeURIComponent(t('loy_offers_word'))}`, target: '_blank', rel: 'noopener noreferrer' }, t('loy_offers_btn'))) : null,
     h('section', { class: 'card-t', id: 'loy-history' }, h('h3', { style: { marginTop: 0 } }, t('loy_history')),
       d.history.length ? d.history.map((x) => h('div', { class: 'loy-row' }, h('div', null, h('b', null, historyText(x)), h('small', { dir: 'ltr' }, when(x.at))),
         h('span', { class: `loy-pts ${x.points > 0 ? 'plus' : 'minus'}` }, `${x.points > 0 ? '+' : ''}${x.points}`))) : h('p', { class: 'loy-note' }, t('loy_none'))),

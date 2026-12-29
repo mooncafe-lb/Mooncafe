@@ -84,6 +84,8 @@ async function start() {
   }
   // keeps Google Wallet cards in step with loyalty balances; does nothing until the credentials and migration 009 exist
   require('./lib/wallet/worker').startWalletWorker({ db, config });
+  // Marketing Phase 1: runs SIMULATED campaigns only (database rows change; nothing is sent anywhere)
+  require('./lib/marketing/worker').startMarketingWorker({ db });
   const server = app.listen(config.port, '0.0.0.0', () => {
     console.log(`[server] listening on port ${config.port}`);
   });

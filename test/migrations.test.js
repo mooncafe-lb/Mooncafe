@@ -10,13 +10,14 @@ const { createTestDb, applyMigration } = require('./helpers/db');
 const DIR = path.join(__dirname, '..', 'migrations');
 const files = fs.readdirSync(DIR).filter((f) => /^\d+_.+\.sql$/.test(f)).sort();
 
-test('migration files are numbered 001..009 with no gaps and no duplicates', () => {
-  assert.deepEqual(files, ['001_init.sql', '002_menu_structure.sql', '003_seed_menu.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql', '008_loyalty.sql', '009_google_wallet.sql']);
+test('migration files are numbered 001..010 with no gaps and no duplicates', () => {
+  assert.deepEqual(files, ['001_init.sql', '002_menu_structure.sql', '003_seed_menu.sql', '004_admin_security.sql', '005_staff_and_order_tracking.sql', '006_order_tracking.sql', '007_password_reset_and_order_time.sql', '008_loyalty.sql', '009_google_wallet.sql', '010_marketing_phase1.sql']);
 });
 
 test('002, 003 and 004 contain no DROP TABLE/COLUMN, TRUNCATE or DELETE', () => {
   for (const f of files.slice(1)) {
-    const sql = fs.readFileSync(path.join(DIR, f), 'utf8').replace(/--[^\n]*/g, '');
+    // triggers and REVOKE statements that FORBID changes mention UPDATE/DELETE/TRUNCATE on purpose (010): they protect data, they do not change it
+    const sql = fs.readFileSync(path.join(DIR, f), 'utf8').replace(/--[^\n]*/g, '').replace(/CREATE TRIGGER[^;]*;/gi, '').replace(/REVOKE[^;]*;/gi, '');
     assert.ok(!/\b(DROP\s+(TABLE|COLUMN|INDEX|SCHEMA|DATABASE)|TRUNCATE|DELETE\s+FROM)\b/i.test(sql), `${f} has a destructive statement`);
   }
   // the only constraints relaxed: products.price_lbp and admins.email may be empty (unpriced Coffee, username-only staff);

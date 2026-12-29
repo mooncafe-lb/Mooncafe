@@ -16,6 +16,13 @@ const PROBES = {
     'SELECT id, role, is_active, failed_attempts, locked_until FROM admins LIMIT 1',
     'SELECT id, admin_id, token_hash, expires_at FROM admin_sessions LIMIT 1',
   ],
+  marketing: [
+    'SELECT id, phone, action, source, evidence, prev_hash, row_hash FROM marketing_consents LIMIT 1',
+    'SELECT id, admin_id, action FROM marketing_audit LIMIT 1',
+    'SELECT id, segment, simulated, status FROM marketing_campaigns LIMIT 1',
+    'SELECT id, campaign_id, phone, simulated, status FROM marketing_messages LIMIT 1',
+    'SELECT phone, name, orders_completed, spend_lbp, last_order_id, consent_state FROM customer_directory LIMIT 1',
+  ],
   wallet: [
     'SELECT id, account_id, member_code, object_suffix, barcode_value, dirty, next_attempt_at FROM wallet_passes LIMIT 1',
   ],
@@ -50,7 +57,7 @@ function createSchemaChecker(db, ttlMs = 15000) {
   }
   return async function status(force = false) {
     if (!force && cache && Date.now() - at < ttlMs) return cache;
-    cache = { menu: await probe(PROBES.menu), admin: await probe(PROBES.admin), staff: await probe(PROBES.staff), tracking: await probe(PROBES.tracking), reset: await probe(PROBES.reset), loyalty: await probe(PROBES.loyalty), wallet: await probe(PROBES.wallet) };
+    cache = { menu: await probe(PROBES.menu), admin: await probe(PROBES.admin), staff: await probe(PROBES.staff), tracking: await probe(PROBES.tracking), reset: await probe(PROBES.reset), loyalty: await probe(PROBES.loyalty), wallet: await probe(PROBES.wallet), marketing: await probe(PROBES.marketing) };
     at = Date.now();
     return cache;
   };
