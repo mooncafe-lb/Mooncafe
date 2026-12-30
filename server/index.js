@@ -33,9 +33,6 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 app.use(compression());
-// WhatsApp Cloud API webhook (Phase 2, RECEIVE ONLY: it cannot send anything). Mounted BEFORE express.json() on purpose: Meta's signature is
-// computed over the raw request bytes. Inert (503) until WHATSAPP_VERIFY_TOKEN / WHATSAPP_APP_SECRET are set. Callback URL: <site>/webhooks/whatsapp
-app.use('/webhooks/whatsapp', require('./lib/whatsappWebhook').createWhatsAppWebhookRouter({ db }));
 app.use(express.json({ limit: '200kb' }));
 app.use(cookieParser());
 
@@ -87,8 +84,6 @@ async function start() {
   }
   // keeps Google Wallet cards in step with loyalty balances; does nothing until the credentials and migration 009 exist
   require('./lib/wallet/worker').startWalletWorker({ db, config });
-  // Marketing Phase 1: runs SIMULATED campaigns only (database rows change; nothing is sent anywhere)
-  require('./lib/marketing/worker').startMarketingWorker({ db });
   const server = app.listen(config.port, '0.0.0.0', () => {
     console.log(`[server] listening on port ${config.port}`);
   });

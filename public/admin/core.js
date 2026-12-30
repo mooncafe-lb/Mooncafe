@@ -59,7 +59,6 @@ export function errorText(err) {
   if (b.error === 'claim_first') return t('err_claim_first');
   if (b.error === 'already_assigned') return `${t('err_assigned')}${b.assigned_name ? `: ${b.assigned_name}` : ''}`;
   if (b.error === 'order_closed') return t('err_closed_order');
-  if (['already_opted_in', 'already_opted_out', 'no_recipients', 'not_a_draft', 'cannot_cancel', 'not_ready'].includes(b.error)) return t(`mk_err_${b.error}`);
   if (b.error === 'validation' && b.errors && b.errors.status === 'not_allowed_for_order_type') return t('err_bad_status');
   if (b.error === 'validation') return t('err_validation');
   return t('err_generic');

@@ -72,12 +72,12 @@ async function setupAndLogin(ctx) {
 test('first run: setup screen creates the admin and opens the dashboard; wrong login is refused', async () => {
   const ctx = await boot(); const { root } = ctx;
   await setupAndLogin(ctx);
-  assert.deepEqual(byClass(root, 'tab').map((t) => t.dataset.tab), ['orders', 'staff', 'loyalty', 'marketing', 'menu', 'store', 'brand', 'content', 'whatsapp', 'texts', 'account']);   // the Marketing tab (Phase 1) sits after Loyalty
+  assert.deepEqual(byClass(root, 'tab').map((t) => t.dataset.tab), ['orders', 'staff', 'loyalty', 'menu', 'store', 'brand', 'content', 'whatsapp', 'texts', 'account']);
   assert.ok(root.textContent.includes('الطلبات'));
   btn(root, 'خروج').click(); await until(() => root.textContent.includes('تسجيل الدخول'));
   const inputs = byTag(root, 'input'); type(inputs[0], 'owner@moon.cafe'); type(inputs[1], 'wrong password');
   btn(root, 'تسجيل الدخول').click(); await until(() => root.textContent.includes('البريد أو كلمة المرور غير صحيحة'));
-  type(byTag(root, 'input')[1], PW); btn(root, 'تسجيل الدخول').click(); await until(() => byClass(root, 'tab').length === 11);
+  type(byTag(root, 'input')[1], PW); btn(root, 'تسجيل الدخول').click(); await until(() => byClass(root, 'tab').length === 10);
 });
 
 test('weak or mismatched setup passwords are stopped before reaching the server; missing SETUP_TOKEN is explained', async () => {
@@ -217,7 +217,7 @@ test('orders tab: list, details, status change; account tab: password change', a
   btn(root, 'حفظ').click(); await until(() => byTag(root, 'input')[0].value === '');          // the form clears itself once the server accepted the change
   btn(root, 'خروج').click(); await until(() => root.textContent.includes('تسجيل الدخول'));
   const i = byTag(root, 'input'); type(i[0], 'owner@moon.cafe'); type(i[1], PW); btn(root, 'تسجيل الدخول').click(); await until(() => root.textContent.includes('البريد أو كلمة المرور غير صحيحة'));
-  type(byTag(root, 'input')[1], 'a brand new password'); btn(root, 'تسجيل الدخول').click(); await until(() => byClass(root, 'tab').length === 11);
+  type(byTag(root, 'input')[1], 'a brand new password'); btn(root, 'تسجيل الدخول').click(); await until(() => byClass(root, 'tab').length === 10);
 });
 
 test('the dashboard switches to English and left-to-right', async () => {
@@ -291,7 +291,7 @@ test('Manager sees the staff dashboard and orders; cannot add managers, change s
   const o1 = await placeOrder(db); await placeOrder(db);
   await orders.claimOrder(db, o1.id, ahmad); await orders.updateOrderStatus(db, o1.id, 'preparing', '', ahmad);
   await signIn(root, 'mona');
-  assert.deepEqual(byClass(root, 'tab').map((t) => t.dataset.tab), ['orders', 'staff', 'loyalty', 'marketing', 'account']);          // a Manager sees the directory and reports (not the sending controls)
+  assert.deepEqual(byClass(root, 'tab').map((t) => t.dataset.tab), ['orders', 'staff', 'loyalty', 'account']);
   tab(root, 'staff').click(); await until(() => byClass(root, 'staff-card').length > 0);
   assert.ok(root.textContent.includes('طلبات بانتظار الاستلام: 1'));
   const card = byClass(root, 'staff-card').find((c) => c.textContent.includes('Ahmad Khalil'));
@@ -447,7 +447,7 @@ test('forgot password with the recovery key: key -> new password -> sign in; wro
   fillLogin(root, 'owner@moon.cafe', 'correct horse battery'); btn(root, 'تسجيل الدخول').click();
   await until(() => root.textContent.includes('البريد أو كلمة المرور غير صحيحة'));                                // the old password is dead
   fillLogin(root, 'owner@moon.cafe', 'a completely new password'); btn(root, 'تسجيل الدخول').click();
-  await until(() => byClass(root, 'tab').length === 11);
+  await until(() => byClass(root, 'tab').length === 10);
 });
 
 test('without ADMIN_RECOVERY_KEY the forgot page explains what to do and offers no form', async () => {

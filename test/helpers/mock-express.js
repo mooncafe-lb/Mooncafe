@@ -14,7 +14,7 @@ express.raw = () => function rawParser(req, res, next) { return next(); };   // 
 module.exports = express;
 
 // Dispatch a fake request through a router (same order express would use).
-async function dispatch(router, { method, url, body, rawBody, headers = {}, cookies = {}, ip = '1.1.1.1' }) {
+async function dispatch(router, { method, url, body, headers = {}, cookies = {}, ip = '1.1.1.1' }) {
   const [pathname, qs] = url.split('?');
   const query = Object.fromEntries(new URLSearchParams(qs || ''));
   const res = { statusCode: 200, headers: {}, cookiesSet: {}, ended: false };
@@ -28,7 +28,7 @@ async function dispatch(router, { method, url, body, rawBody, headers = {}, cook
   res.clearCookie = (n) => { delete res.cookiesSet[n]; res.cleared = n; return res; };
   const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
   lower.host = lower.host || 'moon.test';
-  const req = { method, url, query, body, rawBody, cookies, ip, params: {}, protocol: 'https', get: (h) => lower[h.toLowerCase()] };
+  const req = { method, url, query, body, cookies, ip, params: {}, protocol: 'https', get: (h) => lower[h.toLowerCase()] };
 
   const matches = (route) => {
     if (route.method === 'USE') return {};
