@@ -71,6 +71,13 @@ All of 002-010 are additive (no DROP TABLE/COLUMN, no DELETE). Until 006 is appl
   confirm number, hand over or cancel a pending reward (cancelling returns the points once). Roles: Super Admin everything incl. the rules;
   Manager customers and rewards; Staff nothing.
 
+## WhatsApp webhook (Phase 2: receive only)
+
+`GET/POST /webhooks/whatsapp` receives Meta's verification handshake and signed event notifications (incoming messages, message statuses). It cannot send
+anything, is inert until `WHATSAPP_VERIFY_TOKEN` / `WHATSAPP_APP_SECRET` are set, verifies `X-Hub-Signature-256` over the raw bytes, and never logs phone numbers
+or message texts. Optional automatic STOP handling (`WHATSAPP_WEBHOOK_AUTO_OPTOUT=true`, needs migration 010). Setup, the exact callback URL and the safety notes
+for the current number and the Meta AI Agent: **WHATSAPP_WEBHOOK_SETUP.md**. Code: `server/lib/whatsappWebhook.js`.
+
 ## Marketing & customer directory (Phase 1: simulation only)
 
 Admin → Marketing: a read-only customer directory (a database view over orders + loyalty), an append-only consent ledger, segments, and SIMULATED

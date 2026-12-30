@@ -33,6 +33,9 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 app.use(compression());
+// WhatsApp Cloud API webhook (Phase 2, RECEIVE ONLY: it cannot send anything). Mounted BEFORE express.json() on purpose: Meta's signature is
+// computed over the raw request bytes. Inert (503) until WHATSAPP_VERIFY_TOKEN / WHATSAPP_APP_SECRET are set. Callback URL: <site>/webhooks/whatsapp
+app.use('/webhooks/whatsapp', require('./lib/whatsappWebhook').createWhatsAppWebhookRouter({ db }));
 app.use(express.json({ limit: '200kb' }));
 app.use(cookieParser());
 
